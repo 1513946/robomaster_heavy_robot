@@ -24,6 +24,11 @@
 #define twoKpDef	(2.0f * 0.5f)	// 2 * proportional gain
 #define twoKiDef	(2.0f * 0.0f)	// 2 * integral gain
 
+/* 6 轴（无磁）时加速度计对 yaw 没有观测，陀螺 z 上的误差项只会在俯仰/振动时
+   把 tilt 误差漏进 yaw，形成随 pitch 变化的伪漂移；这里强制不修正 yaw。
+   需要回到原始 Madgwick 行为时改成 0。 */
+#define MAHONY_IMU_DISABLE_YAW_CORRECTION 1
+
 //---------------------------------------------------------------------------------------------------
 // Variable definitions
 
@@ -173,6 +178,9 @@ void MahonyAHRSupdateIMU(float q[4], float gx, float gy, float gz, float ax, flo
 		halfex = (ay * halfvz - az * halfvy);
 		halfey = (az * halfvx - ax * halfvz);
 		halfez = (ax * halfvy - ay * halfvx);
+		#if MAHONY_IMU_DISABLE_YAW_CORRECTION
+		    halfez = 0.0f;
+		#endif
 
 		// Compute and apply integral feedback if enabled
 		if(twoKi > 0.0f) {
