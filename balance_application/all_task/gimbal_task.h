@@ -88,7 +88,7 @@
 #define PITCH_CHANNEL         1                // PITCH控制通道
 
 // 遥控器死区
-#define RC_DEADBAND           10               // 遥控器通道死区值
+#define RC_DEADBAND           25               // 遥控器通道死区值
 
 // 拨杆定义
 #define LEFT                  1                // 左拨杆
@@ -105,15 +105,23 @@
 // PITCH轴绝对角度限制（陀螺仪角度）
 #define GIMBAL_PITCH_ABSOULATE_MAX_ANGLE  0.7f       // PITCH绝对角度上限（弧度）
 #define GIMBAL_PITCH_ABSOULATE_MIN_ANGLE -0.2f       // PITCH绝对角度下限（弧度）
-/* ==================== PITCH 行程限位（全模式） ==================== */
-/* 作用在最终电流：任何模式下，只要这条电流会把俯仰继续推向限位外，就按距离削掉；
- * 反方向永远放行，结构上不会卡死。
- * 限位角与“设定值钳位”共用同一组宏，改一处两边都生效。
- * 注意：PITCH_TRAVEL_DIR 必须实测标定（+1 表示正电流使 IMU pitch 增大） */
+/* ==================== PITCH 行程限位（全模式，最终电流硬保护） ====================
+ * 三层保护，任何一层单独失效都不会把俯仰推出限位：
+ *   1) 设定值钳位：目标/设定值永远落在 [MIN+MARGIN, MAX-MARGIN]；
+ *   2) 预测刹车：用 IMU pitch 角速度预测 LOOKAHEAD 之后的位置，提前切掉朝外电流；
+ *   3) 最终电流硬保护：已到限位/软区时，朝外电流直接归零，仍在朝外运动则反向刹车。
+ * PITCH_TRAVEL_DIR 必须实测：+1 表示“正电流使 IMU pitch 增大”，-1 相反。
+ * 注意：如果方向标反，保护和自瞄都会朝反方向跑，第一次上电必须用调试器确认。 */
 #define PITCH_TRAVEL_ENABLE        1
 #define PITCH_TRAVEL_MAX_RAD       GIMBAL_PITCH_ABSOULATE_MAX_ANGLE   /* 抬头上限（IMU pitch） */
 #define PITCH_TRAVEL_MIN_RAD       GIMBAL_PITCH_ABSOULATE_MIN_ANGLE   /* 低头下限（IMU pitch） */
-#define PITCH_TRAVEL_SOFT_RAD      0.06f      /* 软区宽度，约 3.4° */
+#define PITCH_TRAVEL_SOFT_RAD      0.060f     /* 软区宽度，约 3.4°：从这里开始按距离削减朝外电流 */
+#define PITCH_TRAVEL_MARGIN_RAD    0.015f     /* 设定值最多走到限位内侧这么多，约 0.86° */
+#define PITCH_TRAVEL_LOOKAHEAD_S   0.020f     /* 20 ms 预测刹车，按当前角速度估计冲过头 */
+#define PITCH_TRAVEL_BRAKE_CURRENT 4000.0f    /* 冲出限位时的反向刹车电流，C620 满量程 16384 */
+#define PITCH_TRAVEL_WALL_KP       20000.0f   /* 虚拟墙刚度：电流 / rad */
+#define PITCH_TRAVEL_WALL_KD       2000.0f    /* 虚拟墙阻尼：电流 / (rad/s) */
+#define PITCH_TRAVEL_RATE_EPS      0.010f     /* 认为“仍在朝外运动”的角速度门限，rad/s */
 #define PITCH_TRAVEL_DIR           (-1)       /* 手柄上推是低头，故正电流对应 pitch 减小 */
 
 // ============================ YAW轴控制参数（普通模式） ============================
@@ -171,18 +179,40 @@
 #define PITCH_CURRENT_KP    0.3                // 电流环比例系数
 #define PITCH_CURRENT_MAX   16384              // 电流环最大输出
 
-/* ============ PITCH screw (3508 + C620) parameters ============ */
+/* ============ PITCH screw (3508 + C620) parameters ============
+ * kp=60 在 1 kHz 速度环里已经进入振荡区：电机高频抖、丝杆因为摩擦/间隙不往前走。
+ * 这里把 kp 降回稳定区，用速度前馈补掉稳态误差，再用指令斜坡和反馈低通压住抖动。
+ * 调参顺序：先把 KFF 置 0，kp 从 10 开始加到刚好不抖；再慢慢加 KFF 提升跟随。 */
 #define PITCH_SCREW_RPM              3000.0f   /* fixed rotor rpm (before the 19.2 gearbox) */
 #define PITCH_SCREW_RC_THRESH          80      /* stick threshold for pitch */
 #define PITCH_SCREW_DIR              (+1.0f)   /* set -1.0f if up/down is reversed */
-#define PITCH_SCREW_SPEED_PID_KP       2.0f
+#define PITCH_SCREW_SPEED_PID_KP       5.0f   /* 60 太大，15 起步；稳定后可到 20~30 */
 #define PITCH_SCREW_SPEED_PID_KI       0.0f
 #define PITCH_SCREW_SPEED_PID_KD       0.0f
 #define PITCH_SCREW_SPEED_MAX_OUT      8000.0f /* current limit, C620 full scale is 16384 */
 #define PITCH_SCREW_SPEED_MAX_IOUT     3000.0f
+#define PITCH_SCREW_SPEED_KFF          0.0f   /* 速度前馈：电流 / rpm，先给 0.2~0.5 */
+#define PITCH_SCREW_SPEED_LPF_ALPHA    0.30f   /* 速度反馈一阶低通，0~1，1=不滤波；越小越稳但越慢 */
+#define PITCH_SCREW_ACCEL_RPM_S        60000.0f/* 速度指令斜坡 rpm/s，防止阶跃激励机械共振 */
 
 // ============================ PITCH轴控制参数（自瞄模式） ============================
-// LQR控制参数 - 自瞄速度环
+/* 自瞄 pitch 仍然是“位置 P -> 速度环”，不引入位置积分：
+ *   普通模式：摇杆 -> 速度目标 -> 速度环 -> 电流；
+ *   自瞄模式：视觉角度误差 * P -> 速度目标 -> 独立速度环 -> 电流。
+ * 速度环始终是唯一的电流环；外环只是 P，没有积分，不会 windup。
+ * 为了安全，自瞄最大转速不超过普通模式已经验证过的 PITCH_SCREW_RPM。 */
+#define PITCH_AUTO_RPM_MAX             PITCH_SCREW_RPM /* 与普通模式同速，先不放大 */
+#define PITCH_AUTO_ANGLE_KP            6000.0f /* rpm / rad，P-only；0.5 rad 误差到 3000 rpm */
+#define PITCH_AUTO_RATE_FF             0.0f    /* 目标速度前馈，标定 RPM_PER_RADPS 后再开 0.5~1.0 */
+#define PITCH_AUTO_RPM_PER_RADPS       12000.0f/* 标定：pitch 每秒转 1 rad 需要多少 rpm */
+#define PITCH_AUTO_DAMPING             300.0f  /* 用 IMU pitch 角速度做阻尼，rpm / (rad/s) */
+#define PITCH_SCREW_SPEED_PID_KP_AC    8.0f   /* 自瞄速度环独立参数，起点与普通模式相同 */
+#define PITCH_SCREW_SPEED_PID_KI_AC    0.0f
+#define PITCH_SCREW_SPEED_PID_KD_AC    0.0f
+#define PITCH_SCREW_SPEED_MAX_OUT_AC   8000.0f
+#define PITCH_SCREW_SPEED_MAX_IOUT_AC  3000.0f
+
+// LQR控制参数 - 自瞄速度环（旧 LQR 预留，当前丝杆方案不使用）
 #define PITCH_SPEED_KP_AC   28000              // 自瞄速度环比例系数
 #define PITCH_SPEED_KI_AC   0                  // 自瞄速度环积分系数
 
@@ -194,23 +224,26 @@
 #define PITCH_CURRENT_KP_AC 0.3                // 自瞄电流环比例系数
 
 // ============================ YAW轴控制参数（自瞄模式） ============================
+/* 自瞄 yaw 的 PID 数据和普通模式完全一致（你实测这套数据不错），
+ * 只是对象独立，后续自瞄要单独调时不会影响普通模式。 */
 // 自瞄角度控制
-#define YAW_ANGLE_KP_AC       20.0f            // 自瞄角度环比例系数
-#define YAW_ANGLE_KI_AC       0.0f             // 自瞄角度环积分系数
-#define YAW_ANGLE_KD_AC       5.0f             // 自瞄角度环微分系数
-#define YAW_ANGLE_AC_MAX      6.0f             // 自瞄角度环最大输出
-#define YAW_ANGLE_I_AC_MAX    0.5f             // 自瞄角度环积分限幅
+#define YAW_ANGLE_KP_AC       25.0f        // 25.0f，与普通模式相同
+#define YAW_ANGLE_KI_AC       0.0f         // 0.0f
+#define YAW_ANGLE_KD_AC       5.0f         // 5.0f
+#define YAW_ANGLE_AC_MAX      6.0f         // 6.0f
+#define YAW_ANGLE_I_AC_MAX    0.5f         // 0.5f
 
 // 自瞄速度控制
-#define YAW_SPEED_KP_AC       1300.0f          // 自瞄速度环比例系数
-#define YAW_SPEED_KI_AC       0.0f             // 自瞄速度环积分系数
-#define YAW_SPEED_KD_AC       300.0f           // 自瞄速度环微分系数
-#define YAW_SPEED_AC_MAX      30000.0f         // 自瞄速度环最大输出
-#define YAW_SPEED_I_AC_MAX    200.0f           // 自瞄速度环积分限幅
+#define YAW_SPEED_KP_AC       150.0f        // 150.0f，与普通模式相同
+#define YAW_SPEED_KI_AC       0.0f          // 0.0f
+#define YAW_SPEED_KD_AC       5.0f          // 5.0f
+#define YAW_SPEED_AC_MAX      2000.0f       // 2000.0f
+#define YAW_SPEED_I_AC_MAX    200.0f        // 200.0f
+#define YAW_AUTO_RATE_FF      0.0f                // 先不加前馈，保持和普通模式一致；以后可开 0.5~1.0
 
 // 自瞄电流控制
 #define YAW_CURRENT_KP_AC     0                // 自瞄电流环比例系数（未使用）
-#define YAW_CURRENT_AC_MAX    30000            // 自瞄电流环最大输出
+#define YAW_CURRENT_AC_MAX    2000             // 自瞄电流环最大输出，与 CAN 限幅一致
 
 // ============================ PITCH轴串级PID参数（非自瞄） ============================
 // 角度环参数
@@ -306,7 +339,8 @@ typedef struct
 	lqr_type_def lqr;                                 // LQR控制器（PITCH用）
 	lqr_type_def lqr_ac;                              // 自瞄LQR控制器
 	pid_type_def pid_gimbal_speed;                    // 速度环PID控制器
-    pid_type_def pid_gimbal_screw_speed;              /* screw pitch speed loop, rpm */
+    pid_type_def pid_gimbal_screw_speed;              /* screw pitch speed loop, rpm (normal) */
+    pid_type_def pid_gimbal_screw_speed_ac;           /* screw pitch speed loop, rpm (auto, independent) */
 	pid_type_def pid_gimbal_angle;                    // 角度环PID控制器
 	pid_type_def pid_gimbal_speed_relative;           // 相对速度环PID控制器
 	pid_type_def pid_gimbal_angle_relative;           // 相对角度环PID控制器
@@ -413,6 +447,10 @@ extern uint8_t auto_mode_flag;
 #define YAW_ECD_SLOW            3000        // 减速区宽度，约 16.5°
 #define YAW_SLOW_RATE           6.0f        // 减速区起点允许的最大角速度 rad/s
 #define YAW_LIMIT_DIR           (+1)        // 标定：+1 表示正电流使 ECD 增大
+#define YAW_ECD_MARGIN          200         // 设定值最多走到限位内侧 200 counts，约 1.1°
+#define YAW_LIMIT_BRAKE_IQ      800         // 仍在朝限位外运动时的反向刹车电流
+#define YAW_LIMIT_RATE_EPS      50          // 认为“仍在朝外运动”的转速门限，rpm
+#define YAW_IMU_ECD_SIGN        (+1)        // +1：IMU yaw 增大方向与 ECD 增大方向一致；反了就填 -1
 
 #define YAW_SAFE_IQ             300         // 回位电流
 #define YAW_SAFE_SLOW           2000        // 回位末段减速距离

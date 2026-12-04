@@ -76,6 +76,65 @@ pid_type_def imu_temp_pid;
 
 static const float timing_time = 0.001f;   //tast run time , unit s.任务运行的时间 单位 s
 
+/* ==================== 陀螺零偏：上电标定 + 在线观测 ==================== */
+/* 不标零偏时 6 轴解算的 yaw 会按零偏匀速漂移，表现出来就是云台自己慢慢转。 */
+
+#define INS_CALI_HEAT_TIMEOUT_MS   60000    /* 等加热到温的最长时间，超时也继续标定 */
+#define INS_CALI_SETTLE_MS         1000     /* 到温后再稳定 1s（结温跟上即可） */
+#define INS_CALI_SAMPLE_NUM        1500     /* 采集 1500 个静止点，1kHz 约 1.5s */
+#define INS_CALI_TIMEOUT_MS        20000    /* 采样超时，超时用已采到的样本 */
+#define INS_CALI_MIN_SAMPLE        500      /* 超时验收所需最少样本 */
+#define INS_CALI_ACC_TOL           1.5f     /* m/s2，加速度模长偏离 g 超过此值认为在动 */
+#define INS_CALI_GYRO_TOL          0.10f    /* rad/s，样本偏离均值超过此值认为在动 */
+
+/* ---- 标定保护：防止把"匀速转动 / 重力下沉"学成零偏 ---- */
+#define INS_CALI_GYRO_ABS_MAX      0.06f    /* rad/s，单轴绝对门限，约 3.4 度每秒 */
+#define INS_CALI_ECD_PER_SEC       80.0f    /* count/s，关节编码器变化速率门限，约 0.44 度每秒 */
+#define INS_CALI_RESULT_MAX_Z      0.01f    /* rad/s，yaw 零偏可信度门限，约 0.57 度每秒 */
+#define INS_CALI_RESULT_MAX_XY     0.05f    /* rad/s，pitch/roll 零偏可信度门限 */
+#define INS_CALI_RETRY_MAX         3        /* 结果不可信时最多重标次数 */
+#define INS_CALI_HARD_TIMEOUT_MS   90000    /* 总超时，到点无论成败都收尾 */
+
+#define INS_BIAS_OBS_WIN           20       /* 每 20ms 统计一次，压编码器量化噪声 */
+#define INS_BIAS_OBS_RATE_MAX      0.05f    /* rad/s，关节角速度门限 */
+#define INS_BIAS_OBS_GYRO_MAX      0.05f    /* rad/s，世界系角速度门限 */
+#define INS_BIAS_OBS_ACC_TOL       0.4f     /* m/s2，加速度门限 */
+#define INS_BIAS_OBS_GAIN          0.0015f  /* 每 20ms 修正比例，时间常数约 13s */
+#define INS_BIAS_OBS_LIMIT         0.02f    /* rad/s，相对标定值最大修正量 */
+#define INS_BIAS_OBS_LIMIT_WIDE    0.05f    /* rad/s，没有可信标定时修正范围 */
+#define INS_BIAS_OBS_SIGN          (+1.0f)  /* 关节角速度与陀螺 z 同向为 +1，反向改 -1 */
+
+#define INS_YAW_ECD_TO_RAD         0.0000958738f  /* 9025 编码器 2*PI/65536 */
+#define INS_GRAVITY                9.80665f
+
+volatile uint8_t ins_cali_state = INS_CALI_WAIT_HEAT;
+volatile uint8_t ins_cali_trusted = 0;
+volatile uint8_t ins_bias_obs_active = 0;
+
+static uint32_t ins_boot_tick = 0;
+static uint32_t ins_cali_tick = 0;
+static uint32_t ins_cali_start_tick = 0;
+static uint32_t ins_cali_sample = 0;
+static fp32     ins_cali_sum[3] = {0.0f, 0.0f, 0.0f};
+static fp32     ins_cali_z_ref = 0.0f;       /* 标定后的零偏基准 */
+static fp32     ins_bias_obs_limit = INS_BIAS_OBS_LIMIT;
+static uint8_t  ins_cali_retry = 0;
+static uint16_t ins_cali_ecd_start = 0;
+static uint8_t  ins_cali_ecd_ready = 0;
+
+static uint16_t ins_yaw_ecd_last = 0;
+static int32_t  ins_yaw_ecd_delta = 0;
+static uint16_t ins_yaw_ecd_n = 0;
+static uint32_t ins_yaw_ecd_tick = 0;
+static uint8_t  ins_yaw_ecd_ready = 0;
+
+static void INS_gyro_cali_run(void);
+static void INS_yaw_bias_observe(void);
+static uint8_t INS_accel_is_still(void);
+static void INS_cali_reset_window(void);
+static void INS_cali_finish(uint8_t trusted);
+static uint8_t INS_cali_ecd_moved(void);
+
 
 void AHRS_init(fp32 quat[4], fp32 accel[3], fp32 mag[3]);
 void AHRS_update(fp32 quat[4], fp32 time, fp32 gyro[3], fp32 accel[3], fp32 mag[3]);
@@ -96,7 +155,6 @@ fp32 INS_angle[3] = {0.0f, 0.0f, 0.0f};      //euler angle, unit rad.欧拉角 单位
 fp32 yaw=0.0f;
 fp32 pitch=0.0f;
 fp32 roll=0.0f;
-static fp32 deta = 0.0f;
 void Imu_Task(void const * argument)
 {
 	vTaskDelay(INS_TASK_INIT_TIME);
@@ -154,6 +212,9 @@ void Imu_Task(void const * argument)
 
         //rotate and zero drift 
         imu_cali_slove(INS_gyro, INS_accel, INS_mag, &bmi088_real_data, &ist8310_real_data);
+        /* 零偏标定（上电一次）与在线零偏观测（运行中） */
+        INS_gyro_cali_run();
+        INS_yaw_bias_observe();
 
 
         //加速度计低通滤波
@@ -204,23 +265,12 @@ void AHRS_update(fp32 quat[4], fp32 time, fp32 gyro[3], fp32 accel[3], fp32 mag[
     MahonyAHRSupdate(quat, gyro[0], gyro[1], gyro[2], accel[0], accel[1], accel[2], mag[0], mag[1], mag[2]);
 }
 
-float COEF_B = 0 ;   // pitch2项系数，解决U型对称漂移
-float COEF_C = 0.0f ;  // pitch一阶系数，保留原斜率的正确符号
-float COEF_D = 5.7f ;   // 常数项，大幅下调解决整体过度补偿
-
-void get_angle(fp32 q[4], fp32 *yaw, fp32 *pitch, fp32 *roll) {
+void get_angle(fp32 q[4], fp32 *yaw, fp32 *pitch, fp32 *roll)
+{
     *pitch = asinf(-2.0f * (q[1] * q[3] - q[0] * q[2]));
     *roll = atan2f(2.0f * (q[0] * q[1] + q[2] * q[3]), 2.0f * (q[0] * q[0] + q[3] * q[3]) - 1.0f);
-
-    //零偏
-    float p = *pitch;
-    float bias_gyro_z = (COEF_B * p*p + COEF_C * p + COEF_D) * 1e-6f;
-    float deta_count = bias_gyro_z;
-    deta += deta_count;
-    
-    // *yaw = atan2f(2.0f * (q[0] * q[3] + q[1] * q[2]), 2.0f * (q[0] * q[0] + q[1] * q[1]) - 1.0f) - deta;
     *yaw = atan2f(2.0f * (q[0] * q[3] + q[1] * q[2]), 2.0f * (q[0] * q[0] + q[1] * q[1]) - 1.0f);
-    *yaw = wrap_to_pi(*yaw);  //约束最终的yaw
+    *yaw = wrap_to_pi(*yaw);   /* yaw 只做限幅，零偏统一由 gyro_offset 消除 */
 }
 
 #ifndef M_PI
@@ -256,6 +306,311 @@ static void imu_cali_slove(fp32 gyro[3], fp32 accel[3], fp32 mag[3], bmi088_real
         accel[i] = bmi088->accel[0] * accel_scale_factor[i][0] + bmi088->accel[1] * accel_scale_factor[i][1] + bmi088->accel[2] * accel_scale_factor[i][2] + accel_offset[i];
         mag[i] = ist8310->mag[0] * mag_scale_factor[i][0] + ist8310->mag[1] * mag_scale_factor[i][1] + ist8310->mag[2] * mag_scale_factor[i][2] + mag_offset[i];
     }
+}
+
+static uint8_t INS_accel_is_still(void)
+{
+    fp32 a;
+
+    a = sqrtf(INS_accel[0] * INS_accel[0] + INS_accel[1] * INS_accel[1] + INS_accel[2] * INS_accel[2]);
+    if (fabsf(a - INS_GRAVITY) > INS_CALI_ACC_TOL)
+    {
+        return 0;
+    }
+    return 1;
+}
+
+static void INS_cali_reset_window(void)
+{
+    ins_cali_sample = 0;
+    ins_cali_sum[0] = ins_cali_sum[1] = ins_cali_sum[2] = 0.0f;
+    ins_cali_ecd_start = ins_yaw_ecd_last;
+    ins_cali_ecd_ready = (uint8_t)((HAL_GetTick() - ins_yaw_ecd_tick) < 50);
+}
+
+/**
+  * @brief          采样期间关节编码器是否在动
+  * @note           陀螺仪绝对门限抓不住"匀速慢转"，编码器能；数据不新鲜时不参与
+  */
+static uint8_t INS_cali_ecd_moved(void)
+{
+    int32_t d;
+    fp32 limit;
+
+    if ((!ins_cali_ecd_ready) || (ins_cali_sample < 100))
+    {
+        return 0;
+    }
+    if (HAL_GetTick() - ins_yaw_ecd_tick > 50)
+    {
+        return 0;
+    }
+
+    d = (int32_t)(int16_t)(ins_yaw_ecd_last - ins_cali_ecd_start);
+    if (d < 0)
+    {
+        d = -d;
+    }
+    limit = INS_CALI_ECD_PER_SEC * (fp32)ins_cali_sample / 1000.0f;
+    return (d > limit) ? 1 : 0;
+}
+
+/**
+  * @brief          标定收尾
+  * @note           不可信时一个字节都不写，宁可保持原值交给在线观测器
+  */
+static void INS_cali_finish(uint8_t trusted)
+{
+    uint8_t i;
+
+    if (trusted && (ins_cali_sample > 0))
+    {
+        /* imu_cali_slove 里是加 gyro_offset，所以补负均值 */
+        for (i = 0; i < 3; i++)
+        {
+            gyro_offset[i] -= ins_cali_sum[i] / (fp32)ins_cali_sample;
+        }
+        ins_cali_z_ref = gyro_offset[2];
+        ins_bias_obs_limit = INS_BIAS_OBS_LIMIT;
+        ins_cali_trusted = 1;
+    }
+    else
+    {
+        ins_bias_obs_limit = INS_BIAS_OBS_LIMIT_WIDE;
+        ins_cali_trusted = 0;
+    }
+
+    ins_cali_state = INS_CALI_DONE;
+}
+
+/**
+  * @brief          上电陀螺零偏标定状态机，1kHz 调用
+  * @note           到温后 1s 稳定 + 1.5s 采样，静止判据四道门
+  */
+static void INS_gyro_cali_run(void)
+{
+    uint8_t i;
+    uint8_t trusted;
+    fp32 cand;
+
+    if (ins_boot_tick == 0)
+    {
+        ins_boot_tick = HAL_GetTick();
+    }
+
+    /* 总超时：到点无论成败都收尾，保证观测器能接管 */
+    if ((ins_cali_state != INS_CALI_DONE) && (HAL_GetTick() - ins_boot_tick > INS_CALI_HARD_TIMEOUT_MS))
+    {
+        INS_cali_finish(0);
+        return;
+    }
+
+    switch (ins_cali_state)
+    {
+    case INS_CALI_WAIT_HEAT:
+        if (first_temperate)
+        {
+            ins_cali_tick = HAL_GetTick();
+            ins_cali_state = INS_CALI_WAIT_SETTLE;
+        }
+        else if (HAL_GetTick() - ins_boot_tick > INS_CALI_HEAT_TIMEOUT_MS)
+        {
+            /* 加热异常时退化为常温标定，不让零偏一直空着 */
+            ins_cali_tick = HAL_GetTick();
+            ins_cali_state = INS_CALI_WAIT_SETTLE;
+        }
+        break;
+
+    case INS_CALI_WAIT_SETTLE:
+        if (HAL_GetTick() - ins_cali_tick >= INS_CALI_SETTLE_MS)
+        {
+            ins_cali_retry = 0;
+            ins_cali_start_tick = HAL_GetTick();
+            INS_cali_reset_window();
+            ins_cali_tick = HAL_GetTick();
+            ins_cali_state = INS_CALI_SAMPLING;
+        }
+        break;
+
+    case INS_CALI_SAMPLING:
+        /* 门限1：任意轴角速度绝对值超限就认为在动 */
+        for (i = 0; i < 3; i++)
+        {
+            if (fabsf(INS_gyro[i]) > INS_CALI_GYRO_ABS_MAX)
+            {
+                break;
+            }
+        }
+        if ((i < 3) || (!INS_accel_is_still()) || INS_cali_ecd_moved())
+        {
+            INS_cali_reset_window();
+            break;
+        }
+
+        /* 门限2：样本偏离当前均值，抓抖动和起停 */
+        if (ins_cali_sample >= 100)
+        {
+            for (i = 0; i < 3; i++)
+            {
+                if (fabsf(INS_gyro[i] - ins_cali_sum[i] / (fp32)ins_cali_sample) > INS_CALI_GYRO_TOL)
+                {
+                    break;
+                }
+            }
+            if (i < 3)
+            {
+                INS_cali_reset_window();
+                break;
+            }
+        }
+
+        ins_cali_sum[0] += INS_gyro[0];
+        ins_cali_sum[1] += INS_gyro[1];
+        ins_cali_sum[2] += INS_gyro[2];
+        ins_cali_sample++;
+
+        if ((ins_cali_sample >= INS_CALI_SAMPLE_NUM) ||
+            ((HAL_GetTick() - ins_cali_tick > INS_CALI_TIMEOUT_MS) && (ins_cali_sample >= INS_CALI_MIN_SAMPLE)))
+        {
+            /* 门限3：结果可信度 */
+            trusted = 1;
+            for (i = 0; i < 3; i++)
+            {
+                cand = -ins_cali_sum[i] / (fp32)ins_cali_sample;
+                if (i == 2)
+                {
+                    if (fabsf(cand) > INS_CALI_RESULT_MAX_Z)
+                    {
+                        trusted = 0;
+                    }
+                }
+                else
+                {
+                    if (fabsf(cand) > INS_CALI_RESULT_MAX_XY)
+                    {
+                        trusted = 0;
+                    }
+                }
+            }
+
+            if (trusted)
+            {
+                INS_cali_finish(1);
+            }
+            else if (ins_cali_retry < INS_CALI_RETRY_MAX)
+            {
+                ins_cali_retry++;
+                INS_cali_reset_window();
+            }
+            else
+            {
+                INS_cali_finish(0);
+            }
+        }
+        break;
+
+    default:
+        break;
+    }
+}
+
+/**
+  * @brief          yaw 关节编码器输入，由 gimbal_task 每个控制周期调用
+  */
+void INS_yaw_ecd_update(uint16_t ecd, uint8_t fresh)
+{
+    if (!fresh)
+    {
+        ins_yaw_ecd_ready = 0;
+        return;
+    }
+
+    if (!ins_yaw_ecd_ready)
+    {
+        ins_yaw_ecd_last = ecd;
+        ins_yaw_ecd_ready = 1;
+        ins_yaw_ecd_tick = HAL_GetTick();
+        return;
+    }
+
+    ins_yaw_ecd_delta += (int32_t)(int16_t)(ecd - ins_yaw_ecd_last);
+    ins_yaw_ecd_last = ecd;
+    ins_yaw_ecd_n++;
+    ins_yaw_ecd_tick = HAL_GetTick();
+}
+
+/**
+  * @brief          在线零偏观测，1kHz 调用
+  * @note           速度环把 INS_gyro 闭环到 0，静止时陀螺仪读数看不出零偏，
+  *                 只能用关节编码器的真实角速度作参考
+  */
+static void INS_yaw_bias_observe(void)
+{
+    static uint8_t win_cnt = 0;
+    static fp32 win_gyro = 0.0f;
+    static fp32 win_acc = 0.0f;
+    fp32 rate, gz, acc, target;
+
+    if (ins_cali_state != INS_CALI_DONE)
+    {
+        return;
+    }
+    if (HAL_GetTick() - ins_yaw_ecd_tick > 20)
+    {
+        win_cnt = 0;
+        win_gyro = 0.0f;
+        win_acc = 0.0f;
+        ins_yaw_ecd_delta = 0;
+        ins_yaw_ecd_n = 0;
+        ins_bias_obs_active = 0;
+        return;
+    }
+
+    win_gyro += INS_gyro[2];
+    win_acc += sqrtf(INS_accel[0] * INS_accel[0] + INS_accel[1] * INS_accel[1] + INS_accel[2] * INS_accel[2]);
+    win_cnt++;
+
+    if (win_cnt < INS_BIAS_OBS_WIN)
+    {
+        return;
+    }
+
+    if (ins_yaw_ecd_n > 0)
+    {
+        rate = (fp32)ins_yaw_ecd_delta * INS_YAW_ECD_TO_RAD / ((fp32)ins_yaw_ecd_n * 0.001f);
+    }
+    else
+    {
+        rate = 0.0f;
+    }
+    gz = win_gyro / (fp32)INS_BIAS_OBS_WIN;
+    acc = win_acc / (fp32)INS_BIAS_OBS_WIN;
+
+    if ((ins_yaw_ecd_n > 0) && (fabsf(rate) < INS_BIAS_OBS_RATE_MAX) && (fabsf(gz) < INS_BIAS_OBS_GYRO_MAX) &&
+        (fabsf(acc - INS_GRAVITY) < INS_BIAS_OBS_ACC_TOL))
+    {
+        target = gyro_offset[2] + INS_BIAS_OBS_GAIN * (INS_BIAS_OBS_SIGN * rate - gz);
+        if (target > ins_cali_z_ref + ins_bias_obs_limit)
+        {
+            target = ins_cali_z_ref + ins_bias_obs_limit;
+        }
+        else if (target < ins_cali_z_ref - ins_bias_obs_limit)
+        {
+            target = ins_cali_z_ref - ins_bias_obs_limit;
+        }
+        gyro_offset[2] = target;
+        ins_bias_obs_active = 1;
+    }
+    else
+    {
+        ins_bias_obs_active = 0;
+    }
+
+    win_cnt = 0;
+    win_gyro = 0.0f;
+    win_acc = 0.0f;
+    ins_yaw_ecd_delta = 0;
+    ins_yaw_ecd_n = 0;
 }
 
 static void imu_temp_control(fp32 temp)

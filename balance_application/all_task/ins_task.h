@@ -179,5 +179,26 @@ extern const fp32 *get_accel_data_point(void);
   * @retval         INS_mag的指针
   */
 extern const fp32 *get_mag_data_point(void);
+/* ==================== 陀螺零偏标定 / 在线观测 ==================== */
+typedef enum
+{
+    INS_CALI_WAIT_HEAT = 0,   /* 等 IMU 加热到 45 度 */
+    INS_CALI_WAIT_SETTLE,     /* 到温后再稳定一段时间 */
+    INS_CALI_SAMPLING,        /* 静止采样中 */
+    INS_CALI_DONE             /* 标定完成 */
+} ins_cali_state_e;
+
+extern volatile uint8_t ins_cali_state;       /* 标定状态，可在 vofa / 调试里观察 */
+extern volatile uint8_t ins_cali_trusted;     /* 1: 当前零偏来自一次可信标定 */
+extern volatile uint8_t ins_bias_obs_active;  /* 在线零偏观测本周期是否在更新 */
+extern fp32 gyro_offset[3];                   /* 当前陀螺零偏修正量，imu_cali_slove 里是加 */
+
+/**
+  * @brief          yaw 关节编码器输入，供在线零偏观测使用
+  * @param[in]      ecd: 9025 电机原始编码器值
+  * @param[in]      fresh: 数据是否新鲜（CAN 未丢帧）
+  * @retval         none
+  */
+extern void INS_yaw_ecd_update(uint16_t ecd, uint8_t fresh);
 
 #endif
