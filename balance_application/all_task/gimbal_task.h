@@ -260,7 +260,7 @@
 #define PITCH_ABSOLUTE_SPEED_PID_MAX_OUT   16000.0f // 绝对速度环最大输出
 #define PITCH_ABSOLUTE_SPEED_PID_MAX_IOUT  10000.0f // 绝对速度环积分限幅
 
-// ============================ PITCH轴串级PID参数（自瞄） ============================
+// ============================ PITCH轴串级PID参数（自瞄）旧 ============================
 // 自瞄角度环参数
 #define PITCH_GYRO_ABSOLUTE_PID_KP_AC        40.5f    // 自瞄陀螺仪角度环比例系数
 #define PITCH_GYRO_ABSOLUTE_PID_KI_AC        0.0f     // 自瞄陀螺仪角度环积分系数

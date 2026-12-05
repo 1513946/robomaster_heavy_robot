@@ -116,7 +116,7 @@ void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan)
        
         case CAN2_yaw_motor_id:  //143
         {
-            yaw_ecd_update_tick = HAL_GetTick();
+            yaw_ecd_update_tick = HAL_GetTick(); //没有必要，一会删了
             get_9025_motor_measure(&motor_gimbal[5],rx_data);
             break;
         }

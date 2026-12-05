@@ -162,9 +162,11 @@ void Gimbal_Task(void const * argument)
         Gimbal_Mode_Change_Feedback_Change(&mini_gimbal);  // 模式切换反馈处理
         Gimbal_Feedback_Updata(&mini_gimbal);  // 更新反馈数据
         Gimbal_Mode_Set_Control(&mini_gimbal);  // 根据模式设置控制量
+
         Gimbal_Yaw_Limit_Setpoint(&mini_gimbal, Gimbal_Yaw_ActiveAngleKp(&mini_gimbal));  // 限位：设定值钳位 + 减速包络
         Gimbal_Setpoint_Rate_Update(&mini_gimbal);   // 由最终设定值算速度前馈
         Gimbal_Control_Cacl(&mini_gimbal);  // 控制计算
+
         Gimbal_ApplyYawLimitCurrent(&mini_gimbal);   // yaw 最终电流硬保护
         Gimbal_ApplyPitchTravelLimit(&mini_gimbal);  // pitch 行程限位（全模式）
 
@@ -532,10 +534,10 @@ static void Gimbal_Feedback_Updata(gimbal_control_t *hero_gimbal_feedback_updata
 	hero_gimbal_feedback_updata->pitch_gimbal_motor.absolute_gyro = 
         *(hero_gimbal_feedback_updata->gimbal_INS_gyro_point + INS_GYRO_Y_ADDRESS_OFFSET);
     
-	hero_gimbal_feedback_updata->pitch_gimbal_motor.relative_omega = 
+	hero_gimbal_feedback_updata->pitch_gimbal_motor.relative_omega =     //这个代码没有考虑到电机的角速度经过丝杆的传动之后实际的云台的角速度，后面需要改
         (hero_gimbal_feedback_updata->pitch_gimbal_motor.gimbal_motor_measure->speed_rpm * MOTOR_RPM_RADS);
     
-    // 更新YAW轴反馈数据
+    // 更新YAW轴反馈数据      
     hero_gimbal_feedback_updata->yaw_gimbal_motor.relative_angle = 
         Motor_Ecd_To_Angle_yaw(hero_gimbal_feedback_updata->yaw_gimbal_motor.gimbal_motor_measure->ecd, 
                               hero_gimbal_feedback_updata->yaw_gimbal_motor.relative_ecd_aero);
@@ -551,6 +553,7 @@ static void Gimbal_Feedback_Updata(gimbal_control_t *hero_gimbal_feedback_updata
 
     /* 把 yaw 关节绝对编码器送给 IMU 任务：6 轴的 yaw 没有绝对观测，
        用编码器角速度当独立参考来在线修正陀螺零偏 */
+       //
     INS_yaw_ecd_update(hero_gimbal_feedback_updata->yaw_gimbal_motor.gimbal_motor_measure->ecd,
                        (HAL_GetTick() - yaw_ecd_update_tick) < 20);
 }
@@ -701,7 +704,7 @@ static fp32 Gimbal_Pitch_Speed_Loop(gimbal_control_t *g, fp32 set_rpm, pid_type_
         return 0.0f;
     }
 
-    speed = (fp32)g->pitch_gimbal_motor.gimbal_motor_measure->speed_rpm;
+    speed = (fp32)g->pitch_gimbal_motor.gimbal_motor_measure->speed_rpm;//这个是电机的速度，不是云台的实际角速度，后面需要修改
 
     if ((fp32)PITCH_SCREW_SPEED_LPF_ALPHA >= 1.0f)
     {
@@ -709,7 +712,7 @@ static fp32 Gimbal_Pitch_Speed_Loop(gimbal_control_t *g, fp32 set_rpm, pid_type_
     }
     else
     {
-        pitch_speed_filt += (fp32)PITCH_SCREW_SPEED_LPF_ALPHA * (speed - pitch_speed_filt);
+        pitch_speed_filt += (fp32)PITCH_SCREW_SPEED_LPF_ALPHA * (speed - pitch_speed_filt);//PITCH_SCREW_SPEED_LPF_ALPHA值不对
     }
 
     out = pid_calc(pid, pitch_speed_filt, set_rpm);
@@ -1007,7 +1010,7 @@ static void Gimbal_Control_Cacl(gimbal_control_t *hero_gimbal_control_cacl)
                           - hero_gimbal_control_cacl->pitch_gimbal_motor.absolute_angle;
 
                 rpm_angle = (fp32)PITCH_AUTO_ANGLE_KP * pitch_err
-                          + (fp32)PITCH_AUTO_RATE_FF * auto_pitch_rate_ff * (fp32)PITCH_AUTO_RPM_PER_RADPS
+                         // + (fp32)PITCH_AUTO_RATE_FF * auto_pitch_rate_ff * (fp32)PITCH_AUTO_RPM_PER_RADPS
                           - (fp32)PITCH_AUTO_DAMPING * hero_gimbal_control_cacl->pitch_gimbal_motor.absolute_gyro;
 
                 if (rpm_angle > (fp32)PITCH_AUTO_RPM_MAX)
@@ -1553,11 +1556,11 @@ static uint8_t Gimbal_Yaw_Limit_Recover(uint16_t ecd, int16_t *iq_out)
     }
     *iq_out = 0;
 
-    /* 反馈未就绪：宁可不动，避免用上电初值的假 ECD 触发回位 */
-    if (HAL_GetTick() - yaw_ecd_update_tick > YAW_ECD_LOST_MS)
-    {
-        return 1;
-    }
+    /* 反馈未就绪：宁可不动，避免用上电初值的假 ECD 触发回位 */    //感觉写的不好
+    // if (HAL_GetTick() - yaw_ecd_update_tick > YAW_ECD_LOST_MS)
+    // {
+    //     return 1;
+    // }
 
     phi = Yaw_Ecd_Phi(ecd);
 
