@@ -75,8 +75,8 @@ static uint8_t Yaw_Retreat_Step(uint16_t ecd, int16_t *iq_out);
 static fp32    auto_yaw_rate_ff   = 0.0f;   /* 本周期目标 yaw 角速度，rad/s */
 static uint8_t auto_target_active = 0;      /* 本周期视觉目标是否有效 */
 static fp32    pitch_rpm_filt     = 0.0f;   /* pitch 转速反馈低通状态，rpm（电机转子） */
-static fp32    pitch_scale_last   = 0.0f;   /* 最近一次有效的丝杆换算系数，rad/s per rpm（调试用） */
-static uint32_t pitch_geom_err_cnt = 0U;    /* 丝杆几何/数值无效累计计数（调试用，Keil Watch 观察） */
+ fp32    pitch_scale_last   = 0.0f;   /* 最近一次有效的丝杆换算系数，rad/s per rpm（调试用） */
+ uint32_t pitch_geom_err_cnt = 0U;    /* 丝杆几何/数值无效累计计数（调试用，Keil Watch 观察） */
 static uint8_t  pitch_scale_valid_prev = 0U;/* 上一周期换算系数是否有效，用于恢复时重新播种滤波器 */
 static fp32    pitch_rpm_cmd      = 0.0f;   /* pitch 转速目标斜坡状态，rpm */
 static fp32    yaw_set_prev       = 0.0f;   /* 上一周期 yaw 设定值，用于算前馈 */
@@ -274,11 +274,12 @@ static void Gimbal_Init(gimbal_control_t *hero_gimbal_init)
     // 初始化PITCH轴角度环：角度误差 -> 角速度目标（遥控器模式）
 	static const fp32 Pitch_joint_angle_pid[3] = {PITCH_JOINT_ANGLE_LOOP_KP, PITCH_JOINT_ANGLE_LOOP_KI, PITCH_JOINT_ANGLE_LOOP_KD};
 	pid_init(&hero_gimbal_init->pitch_gimbal_motor.pid_gimbal_angle, PID_POSITION, Pitch_joint_angle_pid, PITCH_JOINT_RATE_LIMIT_RAD, PITCH_JOINT_ANGLE_LOOP_MAX_IOUT);
-	static const fp32 Pitch_ABSOLUTE_speed_pid[3] = {PITCH_ABSOLUTE_SPEED_PID_KP, PITCH_ABSOLUTE_SPEED_PID_KI, PITCH_ABSOLUTE_SPEED_PID_KD};
-	pid_init(&hero_gimbal_init->pitch_gimbal_motor.pid_gimbal_speed, PID_POSITION, Pitch_ABSOLUTE_speed_pid, PITCH_ABSOLUTE_SPEED_PID_MAX_OUT, PITCH_ABSOLUTE_SPEED_PID_MAX_IOUT);
 	static const fp32 Pitch_SCREW_speed_pid[3] = {PITCH_SCREW_SPEED_PID_KP, PITCH_SCREW_SPEED_PID_KI, PITCH_SCREW_SPEED_PID_KD};
 	pid_init(&hero_gimbal_init->pitch_gimbal_motor.pid_gimbal_screw_speed, PID_POSITION, Pitch_SCREW_speed_pid, PITCH_SCREW_SPEED_MAX_OUT, PITCH_SCREW_SPEED_MAX_IOUT);
     
+    static const fp32 Pitch_ABSOLUTE_speed_pid[3] = {PITCH_ABSOLUTE_SPEED_PID_KP, PITCH_ABSOLUTE_SPEED_PID_KI, PITCH_ABSOLUTE_SPEED_PID_KD};
+	pid_init(&hero_gimbal_init->pitch_gimbal_motor.pid_gimbal_speed, PID_POSITION, Pitch_ABSOLUTE_speed_pid, PITCH_ABSOLUTE_SPEED_PID_MAX_OUT, PITCH_ABSOLUTE_SPEED_PID_MAX_IOUT);
+
     // 初始化PITCH轴自瞄控制器：角度环 + 独立丝杆转速环
 	static const fp32 Pitch_joint_angle_pid_ac[3] = {PITCH_AUTO_ANGLE_LOOP_KP, PITCH_JOINT_ANGLE_LOOP_KI, PITCH_JOINT_ANGLE_LOOP_KD};
 	pid_init(&hero_gimbal_init->pitch_gimbal_motor.pid_gimbal_angle_ac, PID_POSITION, Pitch_joint_angle_pid_ac, PITCH_AUTO_RATE_LIMIT_RAD, PITCH_JOINT_ANGLE_LOOP_MAX_IOUT);
@@ -718,12 +719,14 @@ static fp32 Gimbal_Pitch_Ramp(fp32 target_rpm)
 #define PITCH_SCREW_DELTA_RAD     1.033494f /* beta+theta = 59.215 deg */
 #define PITCH_SCREW_AB2_MM2       51931.776f /* 2ab */
 #define PITCH_SCREW_A2B2_MM2      51984.1936f /* a^2+b^2 */
-#define PITCH_SCREW_LMIN_MM       121.49f  /* 行程内丝杆长度范围，机构几何推导 */
-#define PITCH_SCREW_LMAX_MM       254.43f
-#define PITCH_SCREW_K_MIN         5.0e-6f  /* k 合理范围（导程2mm+减速19.2 时为 1.18e-5~1.67e-5），拦配置错误 */
-#define PITCH_SCREW_K_MAX         3.0e-5f
+#define PITCH_SCREW_LMIN_MM       0//121.49f  /* 行程内丝杆长度范围，机构几何推导 */
+#define PITCH_SCREW_LMAX_MM       300  // 254.43f
+#define PITCH_SCREW_K_MIN         5.0e-8f  /* k 合理范围（导程2mm+减速19.2 时为 1.18e-5~1.67e-5），拦配置错误 */
+#define PITCH_SCREW_K_MAX         4.0e-5f
 
 /* 转子 rpm -> 云台 pitch 角速度 (rad/s) 的换算系数，依赖当前俯仰角 gamma */
+int err_num_scale = 0;
+float L_tem=0;
 static fp32 Gimbal_Pitch_Geometry_Scale(const gimbal_control_t *g)
 {
     fp32 gamma;
@@ -742,14 +745,16 @@ static fp32 Gimbal_Pitch_Geometry_Scale(const gimbal_control_t *g)
     /* 数值保护：IMU 未就绪或数据异常（NaN 比较自然失败）时返回 0 */
     if (!(gamma > -1.0f && gamma < 1.0f))
     {
+        err_num_scale=1;
         pitch_geom_err_cnt++;
         return 0.0f;
     }
 
     L = sqrtf(PITCH_SCREW_A2B2_MM2 - PITCH_SCREW_AB2_MM2 * cosf(gamma + PITCH_SCREW_DELTA_RAD));
 
+    L_tem=L;
     if (!(L > PITCH_SCREW_LMIN_MM && L < PITCH_SCREW_LMAX_MM))
-    {
+    {err_num_scale=2;
         pitch_geom_err_cnt++;
         return 0.0f;
     }
@@ -758,6 +763,7 @@ static fp32 Gimbal_Pitch_Geometry_Scale(const gimbal_control_t *g)
     d2 = 322.36f * 322.36f - L * L;      /* (a+b)^2-L^2 */
     if (!(d1 > 0.0f && d2 > 0.0f))
     {
+        err_num_scale=3;
         pitch_geom_err_cnt++;
         return 0.0f;
     }
@@ -767,6 +773,7 @@ static fp32 Gimbal_Pitch_Geometry_Scale(const gimbal_control_t *g)
     /* k 合理范围：能拦住 NaN/Inf 和导程、减速比等配置错误 */
     if (!(k > PITCH_SCREW_K_MIN && k < PITCH_SCREW_K_MAX))
     {
+        err_num_scale=4;
         pitch_geom_err_cnt++;
         return 0.0f;
     }
@@ -875,6 +882,7 @@ static fp32 Gimbal_Pitch_Acceleration_Feedforward(fp32 joint_acc, fp32 joint_rat
  *       反馈每拍都进一阶低通：必须逐拍更新，不能只在恢复有效时播种一次，
  *       否则 PID 会一直用第一次的采样值。
  */
+float filter_a=0.7;
 static fp32 Gimbal_Pitch_Speed_Loop(gimbal_control_t *g, fp32 joint_rate_target, pid_type_def *pid)
 {
     fp32 scale;
@@ -894,7 +902,9 @@ static fp32 Gimbal_Pitch_Speed_Loop(gimbal_control_t *g, fp32 joint_rate_target,
         pitch_scale_valid_prev = 0U;
         return 0.0f;
     }
+    scale=filter_a*scale+(1-filter_a)*pitch_scale_last;  // 滤波，避免几何计算抖动
     pitch_scale_last = scale;
+
 
     rotor_rpm_target = Gimbal_Pitch_JointRate_To_RotorRpm(joint_rate_target, scale);
 

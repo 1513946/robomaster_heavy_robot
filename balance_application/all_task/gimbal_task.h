@@ -103,8 +103,8 @@
 #define GIMBAL_PITCH_RELATIVE_MIN_ANGLE  -0.368f      // PITCH相对角度下限（弧度）
 
 // PITCH轴绝对角度限制（陀螺仪角度）
-#define GIMBAL_PITCH_ABSOULATE_MAX_ANGLE  0.685398f  // PITCH绝对角度上限（弧度，+pi/4）
-#define GIMBAL_PITCH_ABSOULATE_MIN_ANGLE -0.285398f  // PITCH绝对角度下限（弧度，-pi/4）
+#define GIMBAL_PITCH_ABSOULATE_MAX_ANGLE  0.905398f  // PITCH绝对角度上限（弧度，）
+#define GIMBAL_PITCH_ABSOULATE_MIN_ANGLE -0.285398f  // PITCH绝对角度下限（弧度，）
 /* ==================== PITCH 行程限位（全模式，最终电流硬保护） ====================
  * 三层保护，任何一层单独失效都不会把俯仰推出限位：
  *   1) 设定值钳位：目标/设定值永远落在 [MIN+MARGIN, MAX-MARGIN]；
@@ -193,12 +193,12 @@
 #define PITCH_SETPOINT_LEAD_LIMIT_RAD  0.05f   /* 摇杆积分的设定值最多领先实际角度这么多，防止跑飞 */
 #define PITCH_ROTOR_RPM_LIMIT          9000.0f /* 转子目标转速上限，M3508 24V 空载约 9300 rpm */
 #define PITCH_JOINT_RATE_LIMIT_RAD     0.8f    /* 角速度目标限幅，rad/s */
-#define PITCH_JOINT_ANGLE_LOOP_KP      10.0f   /* 角度环 P，1/s：0.1 rad 误差 -> 1.0 rad/s */
+#define PITCH_JOINT_ANGLE_LOOP_KP      1.0f   /* 角度环 P，1/s：0.1 rad 误差 -> 1.0 rad/s */
 #define PITCH_JOINT_ANGLE_LOOP_KI      0.0f    /* 角度环 I，1/s^2 */
 #define PITCH_JOINT_ANGLE_LOOP_KD      0.0f    /* 角度环 D，s */
 #define PITCH_JOINT_ANGLE_LOOP_MAX_IOUT 0.2f   /* 角度环积分限幅，rad/s */
 
-#define PITCH_SCREW_SPEED_PID_KP       5.0f    /* 转速环 P，A/rpm（电机坐标系） */
+#define PITCH_SCREW_SPEED_PID_KP       1.0f    /* 转速环 P，A/rpm（电机坐标系） */
 #define PITCH_SCREW_SPEED_PID_KI       0.0f
 #define PITCH_SCREW_SPEED_PID_KD       0.0f
 #define PITCH_SCREW_SPEED_MAX_OUT      8000.0f /* 电流限幅，C620 满量程 16384 */
