@@ -176,7 +176,7 @@ void Gimbal_Task(void const * argument)
         Gimbal_Control_Cacl(&mini_gimbal);  // 控制计算
 
         Gimbal_ApplyYawLimitCurrent(&mini_gimbal);   // yaw 最终电流硬保护
-        Gimbal_ApplyPitchTravelLimit(&mini_gimbal);  // pitch 行程限位（全模式）
+        //Gimbal_ApplyPitchTravelLimit(&mini_gimbal);  // pitch 行程限位（全模式）
         Gimbal_ApplyPitchOutputGate(&mini_gimbal);   // pitch 最终电流门控：无力 / 反馈超时
 
         // 看门狗
@@ -910,26 +910,26 @@ static fp32 Gimbal_Pitch_Speed_Loop(gimbal_control_t *g, fp32 joint_rate_target,
     }
 
     /* 再做斜坡，防止阶跃激励丝杆和减速箱的机械共振 */
-    rotor_rpm_target = Gimbal_Pitch_Ramp(rotor_rpm_target);
+   // rotor_rpm_target = Gimbal_Pitch_Ramp(rotor_rpm_target);
 
     rotor_rpm_feedback = (fp32)g->pitch_gimbal_motor.gimbal_motor_measure->speed_rpm;
 
     /* 无效->有效（或刚进模式）：用当前实测重新播种滤波器，并清 PID 历史，
      * 否则冻结的旧值会被当成反馈，恢复第一拍可能直接顶到电流限幅。 */
-    // if (!pitch_scale_valid_prev)
-    // {
-    //     pitch_rpm_filt = rotor_rpm_feedback;
-    //     pitch_scale_valid_prev = 1U;
-    //     pid_clear(pid);
-    // }
-    // else if ((fp32)PITCH_SCREW_SPEED_LPF_ALPHA >= 1.0f)
-    // {
-    //     pitch_rpm_filt = rotor_rpm_feedback;
-    // }
-    // else
-    // {
-    //     pitch_rpm_filt += (fp32)PITCH_SCREW_SPEED_LPF_ALPHA * (rotor_rpm_feedback - pitch_rpm_filt);
-    // }
+    if (!pitch_scale_valid_prev)
+    {
+        pitch_rpm_filt = rotor_rpm_feedback;
+        pitch_scale_valid_prev = 1U;
+        pid_clear(pid);
+    }
+    else if ((fp32)PITCH_SCREW_SPEED_LPF_ALPHA >= 1.0f)
+    {
+        pitch_rpm_filt = rotor_rpm_feedback;
+    }
+    else
+    {
+        pitch_rpm_filt += (fp32)PITCH_SCREW_SPEED_LPF_ALPHA * (rotor_rpm_feedback - pitch_rpm_filt);
+    }
 
     //out = pid_calc(pid, pitch_rpm_filt, rotor_rpm_target);
     out = pid_calc(pid, rotor_rpm_feedback, rotor_rpm_target);

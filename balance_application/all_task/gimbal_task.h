@@ -103,8 +103,8 @@
 #define GIMBAL_PITCH_RELATIVE_MIN_ANGLE  -0.368f      // PITCH相对角度下限（弧度）
 
 // PITCH轴绝对角度限制（陀螺仪角度）
-#define GIMBAL_PITCH_ABSOULATE_MAX_ANGLE  0.785398f  // PITCH绝对角度上限（弧度，+pi/4）
-#define GIMBAL_PITCH_ABSOULATE_MIN_ANGLE -0.785398f  // PITCH绝对角度下限（弧度，-pi/4）
+#define GIMBAL_PITCH_ABSOULATE_MAX_ANGLE  0.685398f  // PITCH绝对角度上限（弧度，+pi/4）
+#define GIMBAL_PITCH_ABSOULATE_MIN_ANGLE -0.285398f  // PITCH绝对角度下限（弧度，-pi/4）
 /* ==================== PITCH 行程限位（全模式，最终电流硬保护） ====================
  * 三层保护，任何一层单独失效都不会把俯仰推出限位：
  *   1) 设定值钳位：目标/设定值永远落在 [MIN+MARGIN, MAX-MARGIN]；
@@ -116,7 +116,7 @@
 #define PITCH_TRAVEL_MAX_RAD       GIMBAL_PITCH_ABSOULATE_MAX_ANGLE   /* 抬头上限（IMU pitch） */
 #define PITCH_TRAVEL_MIN_RAD       GIMBAL_PITCH_ABSOULATE_MIN_ANGLE   /* 低头下限（IMU pitch） */
 #define PITCH_TRAVEL_SOFT_RAD      0.060f     /* 软区宽度，约 3.4°：从这里开始按距离削减朝外电流 */
-#define PITCH_TRAVEL_MARGIN_RAD    0.015f     /* 设定值最多走到限位内侧这么多，约 0.86° */
+#define PITCH_TRAVEL_MARGIN_RAD    0.00f     /* 设定值最多走到限位内侧这么多，约 0.86° */
 #define PITCH_TRAVEL_LOOKAHEAD_S   0.020f     /* 20 ms 预测刹车，按当前角速度估计冲过头 */
 #define PITCH_TRAVEL_BRAKE_CURRENT 4000.0f    /* 冲出限位时的反向刹车电流，C620 满量程 16384 */
 #define PITCH_TRAVEL_WALL_KP       20000.0f   /* 虚拟墙刚度：电流 / rad */
@@ -204,7 +204,7 @@
 #define PITCH_SCREW_SPEED_MAX_OUT      8000.0f /* 电流限幅，C620 满量程 16384 */
 #define PITCH_SCREW_SPEED_MAX_IOUT     3000.0f
 #define PITCH_SCREW_SPEED_KFF          0.0f    /* 转速前馈，A/rpm；调参顺序：先 KFF=0 加 KP，再加 KFF */
-#define PITCH_SCREW_SPEED_LPF_ALPHA    0.30f   /* 转速反馈一阶低通，0~1，1=不滤波；越小越稳但越慢 */
+#define PITCH_SCREW_SPEED_LPF_ALPHA    1.0f   /* 转速反馈一阶低通，0~1，1=不滤波；越小越稳但越慢 */
 #define PITCH_SCREW_ACCEL_RPM_S        60000.0f/* 转速目标斜坡 rpm/s，防止阶跃激励丝杆和减速箱共振 */
 #define PITCH_FEEDBACK_TIMEOUT_MS      20U     /* 超过这个时间没收到 0x301 反馈就切断电流 */
 
