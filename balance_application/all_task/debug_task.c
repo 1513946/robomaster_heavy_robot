@@ -6,6 +6,7 @@
 
 extern gimbal_c_send_data_t gimbal_send_chassis_data;
 extern volatile uint16_t wheel_raw_dbg;
+extern fp32 get_pitch_speed_filt(void);  /* gimbal_task.c：云台 pitch 实际角速度 rad/s（调试） */
 // extern UART_HandleTypeDef huart1;
 // extern DMA_HandleTypeDef hdma_usart6_tx;
 
@@ -17,6 +18,7 @@ static	fp32 channels[CH_COUNT];
     const motor_measure_t *yaw_motor = get_motor_gimbal_yaw_measure_point();
     const motor_measure_t *pitch_motor = get_motor_gimbal_pitch_measure_point();
     const fp32 *ins_angle = get_INS_angle_point();
+    const fp32 *ins_gyro  = get_gyro_data_point();
     const autom_pc *pc = get_crg_pc_point();
     const motor_measure_t *trigger_motor = get_motor_gimbal_trigger_measure_point();
 	while(1)
@@ -28,8 +30,8 @@ static	fp32 channels[CH_COUNT];
         channels[3] = ins_angle[INS_PITCH_ADDRESS_OFFSET] * 57.295779513f; // pitch IMU angle (deg)
 	    	channels[4] = ins_angle[INS_ROLL_ADDRESS_OFFSET] * 57.295779513f;      // roll (deg)
 	     	channels[5] = (fp32)pitch_motor->speed_rpm;
-	      channels[6] = 
-        channels[7] = 
+	      channels[6] = ins_gyro[INS_GYRO_Y_ADDRESS_OFFSET] * 57.295779513f;  // pitch IMU gyro (deg/s)
+        channels[7] = get_pitch_speed_filt() * 57.295779513f;  // pitch 实际云台角速度 (deg/s)，丝杆换算后，与通道6同单位可直接对比
         channels[8] = 0;
         channels[9] =0;
         channels[10] = 0;

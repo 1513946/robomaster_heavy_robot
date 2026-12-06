@@ -4,6 +4,8 @@
 extern CAN_HandleTypeDef hcan1;
 extern CAN_HandleTypeDef hcan2;
 extern volatile uint32_t yaw_ecd_update_tick;
+extern volatile uint32_t pitch_feedback_tick;
+extern volatile uint8_t  pitch_feedback_seen;
 #define ABS(x) (((x)>0) ? (x) : (-(x)))
 
 #define get_motor_measure(ptr,data)                                     \
@@ -97,6 +99,8 @@ void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan)
         case CAN1_pitch_motor_id: //301
         {
             get_motor_measure(&motor_gimbal[3],rx_data);
+            pitch_feedback_tick = HAL_GetTick();
+            pitch_feedback_seen = 1U;
             break;
         }
        
