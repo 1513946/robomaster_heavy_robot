@@ -61,15 +61,9 @@ static void Gimbal_Pitch_Limit_Setpoint_Lead(gimbal_control_t *g);            /*
 static fp32 Gimbal_Pitch_Acceleration_Feedforward(fp32 joint_acc, fp32 joint_rate); /* 视觉角加速度前馈 -> 电流 */
 static fp32 Gimbal_Pitch_Speed_Loop(gimbal_control_t *g, fp32 joint_rate_target, pid_type_def *pid); /* 转速环：角速度目标 -> 电流 */
 static void Gimbal_Setpoint_Rate_Update(gimbal_control_t *g);   /* setpoint velocity feedforward */
-/* ==================== YAW 轴软件限位与回位 ==================== */
-static uint8_t Gimbal_Yaw_Limit_Recover(uint16_t ecd, int16_t *iq_out);
-static void    Gimbal_Yaw_Limit_Setpoint(gimbal_control_t *g, fp32 angle_kp);
-static void    Gimbal_ApplyYawLimitCurrent(gimbal_control_t *g);
-static fp32    Gimbal_Yaw_ActiveAngleKp(const gimbal_control_t *g);
-static int32_t Yaw_Ecd_Phi(uint16_t ecd);
-static uint8_t Gimbal_Yaw_Safe_Check(int16_t iq, int16_t speed);
-static void    Yaw_Retreat_Start(uint16_t ecd, int8_t dir);
-static uint8_t Yaw_Retreat_Step(uint16_t ecd, int16_t *iq_out);
+/* ==================== YAW 轴角度限制 ==================== */
+static fp32    Yaw_Joint_Angle(uint16_t ecd);
+static void    Gimbal_Yaw_Limit_Setpoint(gimbal_control_t *g);
 
 /* 自瞄/限位共用的内部状态 */
 static fp32    auto_yaw_rate_ff   = 0.0f;   /* 本周期目标 yaw 角速度，rad/s */
@@ -85,28 +79,6 @@ static uint8_t pitch_auto_hard_stop = 0;    /* 自瞄 pitch 到硬限位后的锁存：只切
 volatile uint32_t yaw_ecd_update_tick = 0;   // 0x141 收到时刻，can_user.c 中更新
 volatile uint32_t pitch_feedback_tick = 0;   // 0x301 收到时刻，can_user.c 中更新
 volatile uint8_t  pitch_feedback_seen = 0U;  // 是否已经收到过至少一帧 0x301 反馈
-
-static yaw_limit_state_e yaw_limit_state = YAW_LIMIT_IDLE;
-static uint8_t  yaw_need_home        = 1;   // 开机首次越界需要回中
-static int8_t   yaw_recover_dir        = 0;
-static uint8_t  yaw_recover_try        = 0;
-static uint32_t yaw_recover_tick       = 0;
-static uint32_t yaw_backoff_tick       = 0;
-static uint32_t yaw_backoff_ms         = 0;
-static uint16_t yaw_recover_ecd        = 0;
-static uint32_t yaw_recover_stall_tick = 0;
-
-static uint8_t  yaw_retreat_on         = 0;
-static uint8_t  yaw_retreat_done       = 0;
-static int8_t   yaw_retreat_dir        = 0;
-static uint16_t yaw_retreat_last       = 0;
-static int16_t  yaw_retreat_acc        = 0;
-static uint32_t yaw_retreat_tick       = 0;
-static uint32_t yaw_retreat_stall_tick = 0;
-
-static uint8_t  yaw_stall_holding      = 0;
-static uint32_t yaw_stall_hold_tick    = 0;
-static uint16_t yaw_block_cnt          = 0;
 
 // 全局变量定义
 extern gimbal_control_t mini_gimbal;  // 云台控制结构体实例
@@ -131,70 +103,21 @@ void Gimbal_Task(void const * argument)
 
     while(1)
     {
-        uint16_t yaw_ecd = mini_gimbal.yaw_gimbal_motor.gimbal_motor_measure->ecd;
-        int16_t  safe_iq = 0;
-
-        // 越界回位（含反退），期间跳过模式控制
-        if (Gimbal_Yaw_Limit_Recover(yaw_ecd, &safe_iq))
-        {
-            CAN_cmd_gimbal_yaw(safe_iq);
-            CAN_motor_send_data_pitch(0);
-            vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(GIMBAL_LOOP_TIME));
-            continue;
-        }
-
-        // 运行堵转反退
-        if (Yaw_Retreat_Step(yaw_ecd, &safe_iq) == 1)
-        {
-            CAN_cmd_gimbal_yaw(safe_iq);
-            CAN_motor_send_data_pitch(0);
-            vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(GIMBAL_LOOP_TIME));
-            continue;
-        }
-
-        // 反退结束后对齐设定值，避免弹回原位
-        if (yaw_retreat_done)
-        {
-            yaw_retreat_done = 0;
-            mini_gimbal.yaw_gimbal_motor.absolute_angle_set = mini_gimbal.yaw_gimbal_motor.absolute_angle;
-            mini_gimbal.yaw_gimbal_motor.absolute_gyro_set = 0;
-            pid_clear(&mini_gimbal.yaw_gimbal_motor.pid_gimbal_angle);
-            pid_clear(&mini_gimbal.yaw_gimbal_motor.pid_gimbal_speed);
-            pid_clear(&mini_gimbal.yaw_gimbal_motor.pid_gimbal_angle_ac);
-            pid_clear(&mini_gimbal.yaw_gimbal_motor.pid_gimbal_speed_ac);
-            yaw_set_prev = mini_gimbal.yaw_gimbal_motor.absolute_angle_set;
-        }
-
         // 云台控制主循环
         Gimbal_Set_Mode(&mini_gimbal);  // 设置云台控制模式
         Gimbal_Mode_Change_Feedback_Change(&mini_gimbal);  // 模式切换反馈处理
         Gimbal_Feedback_Updata(&mini_gimbal);  // 更新反馈数据
         Gimbal_Mode_Set_Control(&mini_gimbal);  // 根据模式设置控制量
 
-        Gimbal_Yaw_Limit_Setpoint(&mini_gimbal, Gimbal_Yaw_ActiveAngleKp(&mini_gimbal));  // 限位：设定值钳位 + 减速包络
+        Gimbal_Yaw_Limit_Setpoint(&mini_gimbal);  // yaw 角度方向限制
         Gimbal_Setpoint_Rate_Update(&mini_gimbal);   // 由最终设定值算速度前馈
         Gimbal_Control_Cacl(&mini_gimbal);  // 控制计算
 
-        Gimbal_ApplyYawLimitCurrent(&mini_gimbal);   // yaw 最终电流硬保护
         //Gimbal_ApplyPitchTravelLimit(&mini_gimbal);  // pitch 行程限位（全模式）
         Gimbal_ApplyPitchOutputGate(&mini_gimbal);   // pitch 最终电流门控：无力 / 反馈超时
 
-        // 看门狗
-        safe_iq = (int16_t)mini_gimbal.yaw_gimbal_motor.give_current;
-
-        if (Gimbal_Yaw_Safe_Check(safe_iq,
-                mini_gimbal.yaw_gimbal_motor.gimbal_motor_measure->speed_rpm))
-        {
-            int8_t drive_dir = (safe_iq * YAW_LIMIT_DIR > 0) ? (+1) : (-1);
-
-            Yaw_Retreat_Start(yaw_ecd, (int8_t)(-drive_dir));
-            safe_iq = 0;
-        }
-
-        mini_gimbal.yaw_gimbal_motor.give_current = safe_iq;
-
         // 发送控制指令到电机
-        CAN_cmd_gimbal_yaw(safe_iq);
+        CAN_cmd_gimbal_yaw((int16_t)mini_gimbal.yaw_gimbal_motor.give_current);
         CAN_motor_send_data_pitch((int16_t)mini_gimbal.pitch_gimbal_motor.give_current);
 
         vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(GIMBAL_LOOP_TIME));  // 固定 1 kHz 周期
@@ -259,36 +182,46 @@ static void Gimbal_Init(gimbal_control_t *hero_gimbal_init)
     pid_init(&hero_gimbal_init->yaw_gimbal_motor.pid_gimbal_angle_ac, PID_POSITION, yaw_angle_ac, YAW_ANGLE_AC_MAX, YAW_ANGLE_I_AC_MAX);
 	pid_init(&hero_gimbal_init->yaw_gimbal_motor.pid_gimbal_speed_ac, PID_POSITION, yaw_speed_ac, YAW_SPEED_AC_MAX, YAW_SPEED_I_AC_MAX);
     
-    // 初始化PITCH轴LQR控制器
+    /* 初始化PITCH轴LQR控制器：唯一调用点是 Gimbal_Control_Cacl() 的 MOTOR_ENCONDE 分支里的 lqr_cal()。
+     * Gimbal_Set_Mode() 不会给出 GIMBAL_ENCONDE，这条分支实际进不去，这一组参数当前不生效。 */
     fp32 pitch_speed[4] = {PITCH_SPEED_KP, PITCH_SPEED_KI, PITCH_SPEED_I_MAX, PITCH_SPEED_MAX};
     fp32 pitch_angle[4] = {PITCH_ANGLE_KP, PITCH_ANGLE_KI, PITCH_ANGLE_I_MAX, PITCH_ANGLE_MAX};
     fp32 pitch_current[4] = {PITCH_CURRENT_KP, 0, 0, PITCH_CURRENT_MAX};
     lqr_init(&hero_gimbal_init->pitch_gimbal_motor.lqr, pitch_speed, pitch_angle, pitch_current, 30000);
-    
-    // 初始化PITCH轴自瞄LQR控制器
-    fp32 pitch_speed_ac[4] = {PITCH_SPEED_KP_AC, PITCH_SPEED_KI_AC, PITCH_SPEED_I_MAX, PITCH_SPEED_MAX};
-    fp32 pitch_angle_ac[4] = {PITCH_ANGLE_KP_AC, PITCH_ANGLE_KI_AC, PITCH_ANGLE_I_MAX, PITCH_ANGLE_MAX};
-    fp32 pitch_current_ac[4] = {PITCH_CURRENT_KP_AC, 0, 0, PITCH_CURRENT_MAX};
-    lqr_init(&hero_gimbal_init->pitch_gimbal_motor.lqr_ac, pitch_speed_ac, pitch_angle_ac, pitch_current_ac, 30000);
-    
-    // 初始化PITCH轴角度环：角度误差 -> 角速度目标（遥控器模式）
+
+    /* 自瞄LQR：lqr_ac 没有任何 lqr_cal() 调用点，整组参数不生效，注释掉。 */
+    // fp32 pitch_speed_ac[4] = {PITCH_SPEED_KP_AC, PITCH_SPEED_KI_AC, PITCH_SPEED_I_MAX, PITCH_SPEED_MAX};
+    // fp32 pitch_angle_ac[4] = {PITCH_ANGLE_KP_AC, PITCH_ANGLE_KI_AC, PITCH_ANGLE_I_MAX, PITCH_ANGLE_MAX};
+    // fp32 pitch_current_ac[4] = {PITCH_CURRENT_KP_AC, 0, 0, PITCH_CURRENT_MAX};
+    // lqr_init(&hero_gimbal_init->pitch_gimbal_motor.lqr_ac, pitch_speed_ac, pitch_angle_ac, pitch_current_ac, 30000);
+
+    /* 初始化PITCH轴角度环（遥控器模式）
+     * 调用点：Gimbal_Control_Cacl() 的 GIMBAL_GYRO 分支，pid_calc(&pid_gimbal_angle, ...) */
 	static const fp32 Pitch_joint_angle_pid[3] = {PITCH_JOINT_ANGLE_LOOP_KP, PITCH_JOINT_ANGLE_LOOP_KI, PITCH_JOINT_ANGLE_LOOP_KD};
 	pid_init(&hero_gimbal_init->pitch_gimbal_motor.pid_gimbal_angle, PID_POSITION, Pitch_joint_angle_pid, PITCH_JOINT_RATE_LIMIT_RAD, PITCH_JOINT_ANGLE_LOOP_MAX_IOUT);
+
+    /* 初始化PITCH轴转速环（遥控器模式）
+     * 调用点：Gimbal_Pitch_Speed_Loop() 里的 pid_calc(pid, ...)，传入 &pid_gimbal_screw_speed */
 	static const fp32 Pitch_SCREW_speed_pid[3] = {PITCH_SCREW_SPEED_PID_KP, PITCH_SCREW_SPEED_PID_KI, PITCH_SCREW_SPEED_PID_KD};
 	pid_init(&hero_gimbal_init->pitch_gimbal_motor.pid_gimbal_screw_speed, PID_POSITION, Pitch_SCREW_speed_pid, PITCH_SCREW_SPEED_MAX_OUT, PITCH_SCREW_SPEED_MAX_IOUT);
-    
-    static const fp32 Pitch_ABSOLUTE_speed_pid[3] = {PITCH_ABSOLUTE_SPEED_PID_KP, PITCH_ABSOLUTE_SPEED_PID_KI, PITCH_ABSOLUTE_SPEED_PID_KD};
-	pid_init(&hero_gimbal_init->pitch_gimbal_motor.pid_gimbal_speed, PID_POSITION, Pitch_ABSOLUTE_speed_pid, PITCH_ABSOLUTE_SPEED_PID_MAX_OUT, PITCH_ABSOLUTE_SPEED_PID_MAX_IOUT);
 
-    // 初始化PITCH轴自瞄控制器：角度环 + 独立丝杆转速环
+    /* 绝对速度环PID：pid_gimbal_speed 只初始化、没有任何 pid_calc 调用点，参数不生效，注释掉。 */
+    // static const fp32 Pitch_ABSOLUTE_speed_pid[3] = {PITCH_ABSOLUTE_SPEED_PID_KP, PITCH_ABSOLUTE_SPEED_PID_KI, PITCH_ABSOLUTE_SPEED_PID_KD};
+    // pid_init(&hero_gimbal_init->pitch_gimbal_motor.pid_gimbal_speed, PID_POSITION, Pitch_ABSOLUTE_speed_pid, PITCH_ABSOLUTE_SPEED_PID_MAX_OUT, PITCH_ABSOLUTE_SPEED_PID_MAX_IOUT);
+
+    /* 初始化PITCH轴角度环（自瞄）
+     * 调用点：Gimbal_Control_Cacl() 的 GIMBAL_AUTO 分支，pid_calc(&pid_gimbal_angle_ac, ...) */
 	static const fp32 Pitch_joint_angle_pid_ac[3] = {PITCH_AUTO_ANGLE_LOOP_KP, PITCH_JOINT_ANGLE_LOOP_KI, PITCH_JOINT_ANGLE_LOOP_KD};
 	pid_init(&hero_gimbal_init->pitch_gimbal_motor.pid_gimbal_angle_ac, PID_POSITION, Pitch_joint_angle_pid_ac, PITCH_AUTO_RATE_LIMIT_RAD, PITCH_JOINT_ANGLE_LOOP_MAX_IOUT);
+
+    /* 初始化PITCH轴转速环（自瞄）
+     * 调用点：Gimbal_Pitch_Speed_Loop() 里的 pid_calc(pid, ...)，传入 &pid_gimbal_screw_speed_ac */
 	static const fp32 Pitch_SCREW_speed_pid_ac[3] = {PITCH_SCREW_SPEED_PID_KP_AC, PITCH_SCREW_SPEED_PID_KI_AC, PITCH_SCREW_SPEED_PID_KD_AC};
 	pid_init(&hero_gimbal_init->pitch_gimbal_motor.pid_gimbal_screw_speed_ac, PID_POSITION, Pitch_SCREW_speed_pid_ac, PITCH_SCREW_SPEED_MAX_OUT_AC, PITCH_SCREW_SPEED_MAX_IOUT_AC);
 
-    // 旧的 pitch 绝对速度环自瞄 PID 保留初始化，当前丝杆方案不再使用
-	static const fp32 Pitch_ABSOLUTE_speed_pid_ac[3] = {PITCH_ABSOLUTE_SPEED_PID_KP_AC, PITCH_ABSOLUTE_SPEED_PID_KI_AC, PITCH_ABSOLUTE_SPEED_PID_KD_AC};
-	pid_init(&hero_gimbal_init->pitch_gimbal_motor.pid_gimbal_speed_ac, PID_POSITION, Pitch_ABSOLUTE_speed_pid_ac, PITCH_ABSOLUTE_SPEED_PID_MAX_OUT_AC, PITCH_ABSOLUTE_SPEED_PID_MAX_IOUT_AC);
+    /* 自瞄绝对速度环PID：pid_gimbal_speed_ac 同样没有 pid_calc 调用点，注释掉。 */
+    // static const fp32 Pitch_ABSOLUTE_speed_pid_ac[3] = {PITCH_ABSOLUTE_SPEED_PID_KP_AC, PITCH_ABSOLUTE_SPEED_PID_KI_AC, PITCH_ABSOLUTE_SPEED_PID_KD_AC};
+    // pid_init(&hero_gimbal_init->pitch_gimbal_motor.pid_gimbal_speed_ac, PID_POSITION, Pitch_ABSOLUTE_speed_pid_ac, PITCH_ABSOLUTE_SPEED_PID_MAX_OUT_AC, PITCH_ABSOLUTE_SPEED_PID_MAX_IOUT_AC);
 
     // 初始化内部状态
     auto_yaw_rate_ff = 0.0f;
@@ -877,6 +810,7 @@ static fp32 Gimbal_Pitch_Acceleration_Feedforward(fp32 joint_acc, fp32 joint_rat
 
 /**
  * @brief pitch 转速环：角速度目标 -> 电机目标转速 -> 电流
+ * @param pid 遥控模式传 &pid_gimbal_screw_speed，自瞄传 &pid_gimbal_screw_speed_ac
  * @note 目标先经丝杆运动学换算成电机转速，再和实测转速做 PID；
  *       增益是电机坐标系（A/rpm），与机构几何无关，换丝杆不用重标。
  *       反馈每拍都进一阶低通：必须逐拍更新，不能只在恢复有效时播种一次，
@@ -1697,537 +1631,59 @@ static void Gimbal_Auto_Control(fp32 *yaw, fp32 *pitch, gimbal_control_t *gimbal
     *pitch = gimbal_control_set->hero_pc->pc_pitch;
 }
 
-/* ==================== YAW 轴软件限位与回位（实现） ==================== */
+/* ==================== YAW 轴角度限制（实现） ==================== */
 
 /**
- * @brief 把 ECD 换算成相对右极限的偏移
- * @return phi ∈ [0, 65535]，允许区间是 [0, YAW_ECD_SPAN]
+ * @brief 编码器值换算成关节角
+ * @param ecd 原始编码器值
+ * @return 关节角，弧度，范围 (-pi, pi]
+ * @note 16 位编码器，行程内会跨过 0 点：先减零位，再把整圈映射到 -pi~pi。
  */
-static int32_t Yaw_Ecd_Phi(uint16_t ecd)
+static fp32 Yaw_Joint_Angle(uint16_t ecd)
 {
-    return ((int32_t)ecd - (int32_t)YAW_ECD_LIMIT_R + 65536) % 65536;
+    fp32 angle;
+
+    angle = (fp32)(((int32_t)ecd - (int32_t)YAW_ENCODER_ZERO_COUNT + 65536) % 65536) * ECD_TO_RAD;
+    if (angle > PI)
+    {
+        angle -= 2.0f * PI;
+    }
+    return angle;
 }
 
 /**
- * @brief 反退启动
- * @param ecd 当前编码器值
- * @param dir +1 表示让 ECD 增大
- */
-static void Yaw_Retreat_Start(uint16_t ecd, int8_t dir)
-{
-    yaw_retreat_on         = 1;
-    yaw_retreat_done       = 0;
-    yaw_retreat_dir        = dir;
-    yaw_retreat_last       = ecd;
-    yaw_retreat_acc        = 0;
-    yaw_retreat_tick       = HAL_GetTick();
-    yaw_retreat_stall_tick = HAL_GetTick();
-}
-
-/**
- * @brief 反退一步
- * @return 0 未启动或已完成，1 进行中，2 失败（反退方向也被挡住）
- */
-static uint8_t Yaw_Retreat_Step(uint16_t ecd, int16_t *iq_out)
-{
-    int16_t d = 0;
-
-    if (iq_out == NULL)
-    {
-        return 0;
-    }
-    *iq_out = 0;
-
-    if (!yaw_retreat_on)
-    {
-        return 0;
-    }
-
-    d = (int16_t)(ecd - yaw_retreat_last);
-    yaw_retreat_last = ecd;
-
-    if (d >= YAW_RETREAT_STALL_CNT || d <= -YAW_RETREAT_STALL_CNT)
-    {
-        yaw_retreat_stall_tick = HAL_GetTick();
-    }
-
-    yaw_retreat_acc += (int16_t)(yaw_retreat_dir * d);
-    if (yaw_retreat_acc < 0)
-    {
-        yaw_retreat_acc = 0;
-    }
-
-    /* 反退到位 */
-    if (yaw_retreat_acc >= YAW_RETREAT_CNT)
-    {
-        yaw_retreat_on   = 0;
-        yaw_retreat_done = 1;
-        return 0;
-    }
-
-    /* 反退方向也卡住 */
-    if (HAL_GetTick() - yaw_retreat_stall_tick > YAW_RETREAT_STALL_MS)
-    {
-        yaw_retreat_on   = 0;
-        yaw_retreat_done = 1;
-        return 2;
-    }
-
-    /* 反退总超时按失败处理 */
-    if (HAL_GetTick() - yaw_retreat_tick > YAW_RETREAT_MS)
-    {
-        yaw_retreat_on   = 0;
-        yaw_retreat_done = 1;
-        return 2;
-    }
-
-    *iq_out = (int16_t)(YAW_RETREAT_IQ * yaw_retreat_dir * YAW_LIMIT_DIR);
-    return 1;
-}
-
-/**
- * @brief YAW 轴越界回位
- * @note 越界后只回到「最近的限位边缘」，不回中点；
- *       只有开机首次越界、或运行中越界超过 YAW_ECD_DEEP 才触发，
- *       摇杆打到限位造成的几度超调不会触发
- * @return 1 正在保护流程中（调用方跳过正常控制），0 已回到区间内
- */
-static uint8_t Gimbal_Yaw_Limit_Recover(uint16_t ecd, int16_t *iq_out)
-{
-    int32_t phi = 0;
-    int32_t to_l = 0;
-    int32_t to_r = 0;
-    int32_t over = 0;
-    int32_t dist = 0;
-    int32_t d_ecd = 0;
-    int16_t iq = 0;
-    int8_t  dir = 0;
-    uint8_t r = 0;
-    uint8_t need = 0;
-
-    if (iq_out == NULL)
-    {
-        return 0;
-    }
-    *iq_out = 0;
-
-    /* 反馈未就绪：宁可不动，避免用上电初值的假 ECD 触发回位 */    //感觉写的不好
-    // if (HAL_GetTick() - yaw_ecd_update_tick > YAW_ECD_LOST_MS)
-    // {
-    //     return 1;
-    // }
-
-    phi = Yaw_Ecd_Phi(ecd);
-
-    /* 越界时：到两端边缘的距离，选近的 */
-    if (phi > (int32_t)YAW_ECD_SPAN)
-    {
-        to_l = phi - (int32_t)YAW_ECD_SPAN;      /* 向 L 端：ECD 减小 */
-        to_r = 65536 - phi;                      /* 向 R 端：ECD 增大 */
-        over = (to_l < to_r) ? to_l : to_r;
-
-        if (to_l <= to_r)
-        {
-            dir  = -1;
-            dist = to_l;
-        }
-        else
-        {
-            dir  = +1;
-            dist = to_r;
-        }
-    }
-
-    /* 是否需要回位：开机首次越界，或越界很深 */
-    if ((yaw_need_home && (over > (int32_t)YAW_ECD_TOL)) ||
-        (over > (int32_t)YAW_ECD_DEEP))
-    {
-        need = 1;
-    }
-
-    /* 越界时：到两端边缘的距离，选近的 */
-    if ((over <= 0) ||
-        (((yaw_limit_state == YAW_LIMIT_IDLE) || (yaw_limit_state == YAW_LIMIT_DONE)) && (!need)))
-    {
-        if (yaw_limit_state != YAW_LIMIT_DONE)
-        {
-            mini_gimbal.yaw_gimbal_motor.absolute_angle_set =
-                mini_gimbal.yaw_gimbal_motor.absolute_angle;
-            mini_gimbal.yaw_gimbal_motor.absolute_gyro_set = 0;
-            pid_clear(&mini_gimbal.yaw_gimbal_motor.pid_gimbal_angle);
-            pid_clear(&mini_gimbal.yaw_gimbal_motor.pid_gimbal_speed);
-            pid_clear(&mini_gimbal.yaw_gimbal_motor.pid_gimbal_angle_ac);
-            pid_clear(&mini_gimbal.yaw_gimbal_motor.pid_gimbal_speed_ac);
-            yaw_set_prev = mini_gimbal.yaw_gimbal_motor.absolute_angle_set;
-        }
-        yaw_need_home   = 0;
-        yaw_limit_state = YAW_LIMIT_DONE;
-        return 0;
-    }
-
-    /* 启动回位 */
-    if ((yaw_limit_state == YAW_LIMIT_IDLE) || (yaw_limit_state == YAW_LIMIT_DONE))
-    {
-        yaw_recover_try  = 0;
-        yaw_backoff_ms   = 100;             // 先等 100ms，避开上电抖动
-        yaw_backoff_tick = HAL_GetTick();
-        yaw_limit_state  = YAW_LIMIT_BACKOFF;
-        return 1;
-    }
-
-    /* 回位流程进行中 */
-    switch (yaw_limit_state)
-    {
-    case YAW_LIMIT_BACKOFF:
-        if (HAL_GetTick() - yaw_backoff_tick >= yaw_backoff_ms)
-        {
-            yaw_recover_tick       = HAL_GetTick();
-            yaw_recover_ecd        = ecd;
-            yaw_recover_stall_tick = HAL_GetTick();
-            yaw_limit_state        = YAW_LIMIT_RECOVER;
-        }
-        break;
-
-    case YAW_LIMIT_RECOVER:
-        /* 已经贴到边缘：到位，交还控制 */
-        if (dist <= 200)
-        {
-            mini_gimbal.yaw_gimbal_motor.absolute_angle_set =
-                mini_gimbal.yaw_gimbal_motor.absolute_angle;
-            mini_gimbal.yaw_gimbal_motor.absolute_gyro_set = 0;
-            pid_clear(&mini_gimbal.yaw_gimbal_motor.pid_gimbal_angle);
-            pid_clear(&mini_gimbal.yaw_gimbal_motor.pid_gimbal_speed);
-            pid_clear(&mini_gimbal.yaw_gimbal_motor.pid_gimbal_angle_ac);
-            pid_clear(&mini_gimbal.yaw_gimbal_motor.pid_gimbal_speed_ac);
-            yaw_set_prev = mini_gimbal.yaw_gimbal_motor.absolute_angle_set;
-            yaw_need_home   = 0;
-            yaw_recover_try = 0;
-            yaw_limit_state = YAW_LIMIT_DONE;
-            return 0;
-        }
-
-        d_ecd = (int32_t)ecd - (int32_t)yaw_recover_ecd;
-        if (d_ecd < 0)
-        {
-            d_ecd = -d_ecd;
-        }
-        if (d_ecd >= YAW_SAFE_STALL_CNT)
-        {
-            yaw_recover_ecd        = ecd;
-            yaw_recover_stall_tick = HAL_GetTick();
-        }
-
-        /* 已经贴到边缘：到位，交还控制 */
-        if ((HAL_GetTick() - yaw_recover_stall_tick > YAW_SAFE_STALL_MS) ||
-            (HAL_GetTick() - yaw_recover_tick > YAW_SAFE_TIMEOUT_MS))
-        {
-            Yaw_Retreat_Start(ecd, (int8_t)(-dir));
-            yaw_recover_try++;
-            yaw_limit_state = YAW_LIMIT_RETREAT;
-            break;
-        }
-
-        /* 末段减速 */
-        iq = (dist > YAW_SAFE_SLOW)
-           ? YAW_SAFE_IQ
-           : (int16_t)((int32_t)YAW_SAFE_IQ * dist / YAW_SAFE_SLOW);
-
-        *iq_out = (int16_t)(iq * dir * YAW_LIMIT_DIR);
-        break;
-
-    case YAW_LIMIT_RETREAT:
-        r = Yaw_Retreat_Step(ecd, &iq);
-
-        if (r == 1)
-        {
-            *iq_out = iq;                   // 还在反退
-        }
-        else
-        {
-            /* 反退完成或失败：一律退避后重试，不再锁死 */
-            if (yaw_recover_try == 1)       yaw_backoff_ms = YAW_BACKOFF_MS_1;
-            else if (yaw_recover_try == 2)  yaw_backoff_ms = YAW_BACKOFF_MS_2;
-            else                            yaw_backoff_ms = YAW_BACKOFF_MS_3;
-
-            yaw_backoff_tick = HAL_GetTick();
-            yaw_limit_state  = YAW_LIMIT_BACKOFF;
-        }
-        break;
-
-    default:
-        break;
-    }
-
-    return 1;
-}
-/**
- * @brief YAW 轴设定值钳位 + 减速包络
+ * @brief YAW 目标角度方向限制
  * @param g 云台控制结构体指针
- * @param angle_kp 当前生效的角度环增益，用于按“允许角速度”反推超前量
- * @note 1) 设定值不落在禁止区，并且离两端各留 YAW_ECD_MARGIN；
- *       2) 接近限位时只限制“朝限位方向”的超前量，反方向完全不限制；
- *       3) YAW_IMU_ECD_SIGN 负责 IMU yaw 与关节 ECD 的方向对应。
+ * @note 按实际关节角所在的区间决定目标角能往哪个方向走：
+ *       a~b 只允许增大，b~c 双向，c~d 只允许减小。
+ *       目标要往不允许的方向走时，直接把目标压到实际角度，这一拍就不出力。
+ *       遥控器和自瞄共用这一层，因为两者最后都只改 absolute_angle_set。
  */
-static void Gimbal_Yaw_Limit_Setpoint(gimbal_control_t *g, fp32 angle_kp)
+fp32 joint_angle;
+static void Gimbal_Yaw_Limit_Setpoint(gimbal_control_t *g)
 {
-    uint16_t ecd = 0;
-    fp32 phi = 0.0f;
-    fp32 angle = 0.0f;
-    fp32 set = 0.0f;
-    fp32 dphi = 0.0f;
-    fp32 dist = 0.0f;
-    fp32 v_allow = 0.0f;
-    fp32 ahead_max = 0.0f;
-    fp32 lo = (fp32)YAW_ECD_MARGIN;
-    fp32 hi = (fp32)YAW_ECD_SPAN - (fp32)YAW_ECD_MARGIN;
+    
+    fp32 delta;
+    uint8_t allow_increase;
+    uint8_t allow_decrease;
 
     if (g == NULL)
     {
         return;
     }
 
-    ecd   = g->yaw_gimbal_motor.gimbal_motor_measure->ecd;
-    phi   = (fp32)Yaw_Ecd_Phi(ecd);
-    angle = g->yaw_gimbal_motor.absolute_angle;
-    set   = g->yaw_gimbal_motor.absolute_angle_set;
+    joint_angle = Yaw_Joint_Angle(g->yaw_gimbal_motor.gimbal_motor_measure->ecd);
 
-    /* 设定值相对实际的角度差，先折算到 ECD 计数，再按 IMU/ECD 方向换算 */
-    dphi = set - angle;
-    if (dphi > PI)
-    {
-        dphi -= 2.0f * PI;
-    }
-    else if (dphi < -PI)
-    {
-        dphi += 2.0f * PI;
-    }
-    dphi = dphi * (fp32)YAW_IMU_ECD_SIGN / ECD_TO_RAD;
+    allow_increase = (joint_angle >= (fp32)YAW_LIMIT_ANGLE_A) && (joint_angle <= (fp32)YAW_LIMIT_ANGLE_C);
+    allow_decrease = (joint_angle >= (fp32)YAW_LIMIT_ANGLE_B) && (joint_angle <= (fp32)YAW_LIMIT_ANGLE_D);
 
-    /* 1) 位置钳位：设定值必须落在 [lo, hi] */
-    if (phi > (fp32)YAW_ECD_SPAN)
-    {
-        /* 真越界：就近钳到某一端，且允许继续往里推。
-         * 不能只看 phi > SPAN：右端超调后 phi 会落在 65536 附近，
-         * 误判成 L 端会把设定值甩出 180°。 */
-        if ((phi - (fp32)YAW_ECD_SPAN) <= (65536.0f - phi))
-        {
-            /* 靠 L 端：目标 hi */
-            if (dphi > hi - phi)
-            {
-                dphi = hi - phi;
-            }
-        }
-        else
-        {
-            /* 靠 R 端（phi 接近 65536）：目标 lo，跨 0 回绕 */
-            if (dphi < (65536.0f + lo) - phi)
-            {
-                dphi = (65536.0f + lo) - phi;
-            }
-        }
-    }
-    else
-    {
-        if (phi + dphi > hi)
-        {
-            dphi = hi - phi;
-        }
-        if (phi + dphi < lo)
-        {
-            dphi = lo - phi;
-        }
-    }
+    /* 目标相对实际的增量，换算成关节角方向 */
+    delta = Gimbal_WrapPi(g->yaw_gimbal_motor.absolute_angle_set - g->yaw_gimbal_motor.absolute_angle)
+          * (fp32)YAW_IMU_TO_JOINT_SIGN;
 
-    /* 2) 减速包络：只限制朝限位方向的超前量，反方向不限制 */
-    if ((angle_kp > 0.1f) && (phi <= (fp32)YAW_ECD_SPAN))
+    if (((delta > 0.0f) && (allow_increase == 0U)) ||
+        ((delta < 0.0f) && (allow_decrease == 0U)))
     {
-        if (dphi > 0.0f)
-        {
-            dist = hi - phi;                        // 冲向 L 端
-            if (dist < (fp32)YAW_ECD_SLOW)
-            {
-                if (dist < 0.0f)
-                {
-                    dist = 0.0f;
-                }
-                v_allow   = YAW_SLOW_RATE * dist / (fp32)YAW_ECD_SLOW;
-                ahead_max = v_allow / angle_kp / ECD_TO_RAD;
-                if (dphi > ahead_max)
-                {
-                    dphi = ahead_max;
-                }
-            }
-        }
-        else if (dphi < 0.0f)
-        {
-            dist = phi - lo;                        // 冲向 R 端
-            if (dist < (fp32)YAW_ECD_SLOW)
-            {
-                if (dist < 0.0f)
-                {
-                    dist = 0.0f;
-                }
-                v_allow   = YAW_SLOW_RATE * dist / (fp32)YAW_ECD_SLOW;
-                ahead_max = v_allow / angle_kp / ECD_TO_RAD;
-                if (dphi < -ahead_max)
-                {
-                    dphi = -ahead_max;
-                }
-            }
-        }
+        g->yaw_gimbal_motor.absolute_angle_set = g->yaw_gimbal_motor.absolute_angle;
     }
-
-    g->yaw_gimbal_motor.absolute_angle_set =
-        Gimbal_WrapPi(angle + dphi * ECD_TO_RAD * (fp32)YAW_IMU_ECD_SIGN);
-}
-
-/**
- * @brief 当前生效的 yaw 角度环增益
- * @note 减速包络要用实际在跑的角度环增益，不能一律用普通模式的 YAW_ANGLE_KP。
- */
-static fp32 Gimbal_Yaw_ActiveAngleKp(const gimbal_control_t *g)
-{
-    if (g == NULL)
-    {
-        return YAW_ANGLE_KP;
-    }
-    if (g->gimbal_mode == GIMBAL_AUTO)
-    {
-        return YAW_ANGLE_KP_AC;
-    }
-    if (g->gimbal_mode == GIMBAL_ENCONDE)
-    {
-        return YAW_ANGLE_KP_RELATIVE;
-    }
-    return YAW_ANGLE_KP;
-}
-
-/**
- * @brief YAW 最终电流硬保护
- * @note 设定值钳位之外的第二道保险：只要 ECD 已经在限位/裕量里，
- *       任何继续朝外的电流都切掉；仍在朝外运动则反向刹车。
- *       即使上层 PID 发疯（NaN、积分爆掉、目标乱跳），这一层也不会把云台推出限位。
- */
-static void Gimbal_ApplyYawLimitCurrent(gimbal_control_t *g)
-{
-    int32_t phi;
-    fp32 ecd_cmd;
-    fp32 ecd_rate;
-
-    if (g == NULL)
-    {
-        return;
-    }
-
-    phi = Yaw_Ecd_Phi(g->yaw_gimbal_motor.gimbal_motor_measure->ecd);
-
-    /* 角度空间：>0 表示让 ECD 增大 */
-    ecd_cmd = g->yaw_gimbal_motor.give_current * (fp32)YAW_LIMIT_DIR;
-    if (!(ecd_cmd > -30000.0f && ecd_cmd < 30000.0f))   /* NaN / 异常值 */
-    {
-        ecd_cmd = 0.0f;
-    }
-
-    /* 电流方向与转速方向一致时，用转速判断“是否还在朝外走” */
-    ecd_rate = (fp32)g->yaw_gimbal_motor.gimbal_motor_measure->speed_rpm * (fp32)YAW_LIMIT_DIR;
-
-    if (phi > YAW_ECD_SPAN)
-    {
-        if ((phi - YAW_ECD_SPAN) <= (65536 - phi))
-        {
-            /* 靠 L 端：朝外是 ECD 增大 */
-            if (ecd_cmd > 0.0f)
-            {
-                ecd_cmd = 0.0f;
-            }
-            if (ecd_rate > (fp32)YAW_LIMIT_RATE_EPS)
-            {
-                ecd_cmd = -(fp32)YAW_LIMIT_BRAKE_IQ;
-            }
-        }
-        else
-        {
-            /* 靠 R 端：朝外是 ECD 减小 */
-            if (ecd_cmd < 0.0f)
-            {
-                ecd_cmd = 0.0f;
-            }
-            if (ecd_rate < -(fp32)YAW_LIMIT_RATE_EPS)
-            {
-                ecd_cmd = (fp32)YAW_LIMIT_BRAKE_IQ;
-            }
-        }
-    }
-    else if (phi < YAW_ECD_MARGIN)
-    {
-        /* R 端裕量内：禁止继续减小 ECD */
-        if (ecd_cmd < 0.0f)
-        {
-            ecd_cmd = 0.0f;
-        }
-        if (ecd_rate < -(fp32)YAW_LIMIT_RATE_EPS)
-        {
-            ecd_cmd = (fp32)YAW_LIMIT_BRAKE_IQ;
-        }
-    }
-    else if (phi > YAW_ECD_SPAN - YAW_ECD_MARGIN)
-    {
-        /* L 端裕量内：禁止继续增大 ECD */
-        if (ecd_cmd > 0.0f)
-        {
-            ecd_cmd = 0.0f;
-        }
-        if (ecd_rate > (fp32)YAW_LIMIT_RATE_EPS)
-        {
-            ecd_cmd = -(fp32)YAW_LIMIT_BRAKE_IQ;
-        }
-    }
-
-    g->yaw_gimbal_motor.give_current = ecd_cmd * (fp32)YAW_LIMIT_DIR;
-}
-/**
- * @brief YAW 轴看门狗：0x141 丢失 / 堵转
- * @return 1 需要强制停机
- */
-static uint8_t Gimbal_Yaw_Safe_Check(int16_t iq, int16_t speed)
-{
-    /* 0x141 丢失：限位判断失效，立即停机，恢复后自动继续 */
-    if (HAL_GetTick() - yaw_ecd_update_tick > YAW_ECD_LOST_MS)
-    {
-        yaw_block_cnt = 0;
-        return 1;
-    }
-
-    /* 堵转停机窗口 */
-    if (yaw_stall_holding)
-    {
-        if (HAL_GetTick() - yaw_stall_hold_tick < YAW_STALL_HOLD_MS)
-        {
-            return 1;
-        }
-        yaw_stall_holding = 0;
-        yaw_block_cnt = 0;
-    }
-
-    if ((iq > YAW_STALL_IQ || iq < -YAW_STALL_IQ) &&
-        (speed < YAW_STALL_SPEED && speed > -YAW_STALL_SPEED))
-    {
-        if (yaw_block_cnt < YAW_STALL_MS)
-        {
-            yaw_block_cnt++;
-        }
-        if (yaw_block_cnt >= YAW_STALL_MS)
-        {
-            yaw_stall_holding   = 1;
-            yaw_stall_hold_tick = HAL_GetTick();
-            yaw_block_cnt       = 0;
-            return 1;
-        }
-    }
-    else
-    {
-        yaw_block_cnt = 0;
-    }
-
-    return 0;
 }

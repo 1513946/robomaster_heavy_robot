@@ -195,6 +195,11 @@
           <WinNumber>1</WinNumber>
           <ItemText>err_num_scale</ItemText>
         </Ww>
+        <Ww>
+          <count>9</count>
+          <WinNumber>1</WinNumber>
+          <ItemText>joint_angle</ItemText>
+        </Ww>
       </WatchWindow1>
       <WatchWindow2>
         <Ww>

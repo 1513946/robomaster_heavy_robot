@@ -163,6 +163,9 @@
 #define YAW_CURRENT_MAX    2000               // 电流环最大输出
 
 // ============================ PITCH轴控制参数（普通模式） ============================
+/* 下面三组 LQR 参数只被 Gimbal_Init() 里的 lqr_init(&pitch_gimbal_motor.lqr, ...) 使用，
+ * lqr_cal() 只在 Gimbal_Control_Cacl() 的 MOTOR_ENCONDE 分支里调用，
+ * 而 Gimbal_Set_Mode() 不会进入 GIMBAL_ENCONDE，所以这一组当前不生效。 */
 // LQR控制参数 - 速度环
 #define PITCH_SPEED_KP      2000               // 速度环比例系数
 #define PITCH_SPEED_KI      0                  // 速度环积分系数
@@ -186,21 +189,28 @@
  *   3) 角度环 PID：角度误差 -> 角速度目标（再叠加角速度前馈）；
  *   4) 丝杆运动学：角速度目标 -> 电机目标转速 rpm（换算系数随俯仰角变化）；
  *   5) 转速环 PID：目标转速与实测转速比较 -> 电流。
- * 转速环增益是电机坐标系（A/rpm）的整定值，和丝杆几何无关，换机构不用重标。 */
+ * 转速环增益是电机坐标系（A/rpm）的整定值，和丝杆几何无关，换机构不用重标。
+ * 调用点：
+ *   PITCH_JOINT_ANGLE_LOOP_* / PITCH_JOINT_RATE_LIMIT_RAD
+ *       -> Gimbal_Control_Cacl() 的 GIMBAL_GYRO 分支：pid_calc(&pid_gimbal_angle, ...)
+ *   PITCH_SCREW_SPEED_PID_* / MAX_OUT / MAX_IOUT
+ *       -> Gimbal_Pitch_Speed_Loop()：pid_calc(pid, ...)，传入 &pid_gimbal_screw_speed
+ *   PITCH_SCREW_SPEED_LPF_ALPHA / KFF / ACCEL_RPM_S
+ *       -> 同一个 Gimbal_Pitch_Speed_Loop()，只影响环内实现，不是 PID 参数 */
 #define PITCH_RC_DEADBAND              20      /* 俯仰杆死区，相对满杆 660 计数 */
 #define PITCH_JOINT_RATE_PER_STICK     (0.5f / 660.0f) /* rad/s per count：满杆 0.5 rad/s */
 #define PITCH_RC_STICK_DIR             (-1.0f) /* 推杆向上（通道值增大）是低头，取负；方向反了就改成 +1.0f */
 #define PITCH_SETPOINT_LEAD_LIMIT_RAD  0.05f   /* 摇杆积分的设定值最多领先实际角度这么多，防止跑飞 */
 #define PITCH_ROTOR_RPM_LIMIT          9000.0f /* 转子目标转速上限，M3508 24V 空载约 9300 rpm */
 #define PITCH_JOINT_RATE_LIMIT_RAD     0.8f    /* 角速度目标限幅，rad/s */
-#define PITCH_JOINT_ANGLE_LOOP_KP      1.0f   /* 角度环 P，1/s：0.1 rad 误差 -> 1.0 rad/s */
+#define PITCH_JOINT_ANGLE_LOOP_KP      1.5f   /* 角度环 P，1/s：0.1 rad 误差 -> 1.0 rad/s */
 #define PITCH_JOINT_ANGLE_LOOP_KI      0.0f    /* 角度环 I，1/s^2 */
-#define PITCH_JOINT_ANGLE_LOOP_KD      0.0f    /* 角度环 D，s */
+#define PITCH_JOINT_ANGLE_LOOP_KD      0.4f    /* 角度环 D，s */
 #define PITCH_JOINT_ANGLE_LOOP_MAX_IOUT 0.2f   /* 角度环积分限幅，rad/s */
 
-#define PITCH_SCREW_SPEED_PID_KP       1.0f    /* 转速环 P，A/rpm（电机坐标系） */
+#define PITCH_SCREW_SPEED_PID_KP       1.5f    /* 转速环 P，A/rpm（电机坐标系） */
 #define PITCH_SCREW_SPEED_PID_KI       0.0f
-#define PITCH_SCREW_SPEED_PID_KD       0.0f
+#define PITCH_SCREW_SPEED_PID_KD       0.3f
 #define PITCH_SCREW_SPEED_MAX_OUT      8000.0f /* 电流限幅，C620 满量程 16384 */
 #define PITCH_SCREW_SPEED_MAX_IOUT     3000.0f
 #define PITCH_SCREW_SPEED_KFF          0.0f    /* 转速前馈，A/rpm；调参顺序：先 KFF=0 加 KP，再加 KFF */
@@ -209,6 +219,14 @@
 #define PITCH_FEEDBACK_TIMEOUT_MS      20U     /* 超过这个时间没收到 0x301 反馈就切断电流 */
 
 // ============================ PITCH轴控制参数（自瞄模式） ============================
+/* 调用点：
+ *   PITCH_AUTO_ANGLE_LOOP_KP / PITCH_AUTO_RATE_LIMIT_RAD
+ *       -> Gimbal_Control_Cacl() 的 GIMBAL_AUTO 分支：pid_calc(&pid_gimbal_angle_ac, ...)
+ *   PITCH_SCREW_SPEED_PID_*_AC / MAX_OUT_AC / MAX_IOUT_AC
+ *       -> Gimbal_Pitch_Speed_Loop()：pid_calc(pid, ...)，传入 &pid_gimbal_screw_speed_ac
+ *   PITCH_AUTO_RATE_FF_GAIN / PITCH_AUTO_ACCEL_FF_GAIN
+ *       -> Gimbal_Control_Cacl() 的 GIMBAL_AUTO 分支，视觉角速度/角加速度前馈
+ *   角度环的 KI / KD 与遥控模式共用 PITCH_JOINT_ANGLE_LOOP_KI / KD。 */
 /* 自瞄在遥控链路的基础上叠加视觉前馈，力矩形式：
  *   tau = J*alpha_r + b*omega_r + K_theta*(theta_r-theta) + K_omega*(omega_r-omega)
  * 后两项由控制环路实现：K_theta 项是角度环 P（角度误差 -> 角速度目标），
@@ -216,12 +234,12 @@
  * 前两项是轨迹前馈：J*alpha_r + b*omega_r 的角速度部分直接加到角速度目标，
  * 力矩部分按 tau/Kt 换算成电流补在转速环输出上。
  * 自瞄角度环同样不积分，不会 windup。 */
-#define PITCH_AUTO_ANGLE_LOOP_KP       12.0f   /* 自瞄角度环 P，1/s */
-#define PITCH_AUTO_RATE_FF_GAIN        1.0f    /* 视觉角速度前馈增益，0 关闭 */
-#define PITCH_AUTO_RATE_LIMIT_RAD      1.2f    /* 自瞄角速度目标限幅，rad/s */
+#define PITCH_AUTO_ANGLE_LOOP_KP       3.0f   /* 自瞄角度环 P，1/s */
+#define PITCH_AUTO_RATE_FF_GAIN        0.0f    /* 视觉角速度前馈增益，0 关闭 */
+#define PITCH_AUTO_RATE_LIMIT_RAD      0.2f    /* 自瞄角速度目标限幅，rad/s */
 #define PITCH_AUTO_ACCEL_FF_GAIN       0.0f    /* 视觉角加速度前馈增益，台架标定后再开 */
-#define PITCH_AUTO_INERTIA             0.005f  /* J，N*m*s^2/rad */
-#define PITCH_AUTO_VISCOUS             0.010f  /* b，N*m/(rad/s) */
+#define PITCH_AUTO_INERTIA             0.000f  /* J，N*m*s^2/rad */
+#define PITCH_AUTO_VISCOUS             0.000f  /* b，N*m/(rad/s) */
 #define PITCH_MOTOR_TORQUE_CONSTANT    0.02f   /* M3508 转矩常数，N*m/A */
 #define PITCH_CURRENT_COUNT_PER_AMPERE 819.2f  /* C620 电流指令刻度：16384 对应 20 A */
 #define PITCH_SCREW_SPEED_PID_KP_AC    8.0f    /* 自瞄转速环 P，A/rpm */
@@ -230,16 +248,12 @@
 #define PITCH_SCREW_SPEED_MAX_OUT_AC   8000.0f
 #define PITCH_SCREW_SPEED_MAX_IOUT_AC  3000.0f
 
-// LQR控制参数 - 自瞄速度环（旧 LQR 预留，当前丝杆方案不使用）
-#define PITCH_SPEED_KP_AC   28000              // 自瞄速度环比例系数
-#define PITCH_SPEED_KI_AC   0                  // 自瞄速度环积分系数
-
-// LQR控制参数 - 自瞄角度环
-#define PITCH_ANGLE_KP_AC   250000             // 自瞄角度环比例系数
-#define PITCH_ANGLE_KI_AC   500                // 自瞄角度环积分系数
-
-// LQR控制参数 - 自瞄电流环
-#define PITCH_CURRENT_KP_AC 0.3                // 自瞄电流环比例系数
+// LQR控制参数 - 自瞄（只被 lqr_ac 使用，而 lqr_ac 没有 lqr_cal 调用点，整组不生效）
+// #define PITCH_SPEED_KP_AC   28000              // 自瞄速度环比例系数
+// #define PITCH_SPEED_KI_AC   0                  // 自瞄速度环积分系数
+// #define PITCH_ANGLE_KP_AC   250000             // 自瞄角度环比例系数
+// #define PITCH_ANGLE_KI_AC   500                // 自瞄角度环积分系数
+// #define PITCH_CURRENT_KP_AC 0.3                // 自瞄电流环比例系数
 
 // ============================ YAW轴控制参数（自瞄模式） ============================
 /* 自瞄 yaw 的 PID 数据和普通模式完全一致（你实测这套数据不错），。。
@@ -265,33 +279,33 @@
 
 // ============================ PITCH轴串级PID参数（非自瞄） ============================
 // 角度环参数
-#define PITCH_GYRO_ABSOLUTE_PID_KP       35.0f      // 陀螺仪角度环比例系数
-#define PITCH_GYRO_ABSOLUTE_PID_KI        0.0f      // 陀螺仪角度环积分系数
-#define PITCH_GYRO_ABSOLUTE_PID_KD        0.0f      // 陀螺仪角度环微分系数
-#define PITCH_GYRO_ABSOLUTE_PID_MAX_OUT   300.0f    // 陀螺仪角度环最大输出
-#define PITCH_GYRO_ABSOLUTE_PID_MAX_IOUT  2.1f      // 陀螺仪角度环积分限幅
+// #define PITCH_GYRO_ABSOLUTE_PID_KP       35.0f      // 陀螺仪角度环比例系数
+// #define PITCH_GYRO_ABSOLUTE_PID_KI        0.0f      // 陀螺仪角度环积分系数
+// #define PITCH_GYRO_ABSOLUTE_PID_KD        0.0f      // 陀螺仪角度环微分系数
+// #define PITCH_GYRO_ABSOLUTE_PID_MAX_OUT   300.0f    // 陀螺仪角度环最大输出
+// #define PITCH_GYRO_ABSOLUTE_PID_MAX_IOUT  2.1f      // 陀螺仪角度环积分限幅
 
-// 速度环参数
-#define PITCH_ABSOLUTE_SPEED_PID_KP        3000.0f   // 绝对速度环比例系数
-#define PITCH_ABSOLUTE_SPEED_PID_KI        0.0f     // 绝对速度环积分系数
-#define PITCH_ABSOLUTE_SPEED_PID_KD        200.0f     // 绝对速度环微分系数
-#define PITCH_ABSOLUTE_SPEED_PID_MAX_OUT   16000.0f // 绝对速度环最大输出
-#define PITCH_ABSOLUTE_SPEED_PID_MAX_IOUT  10000.0f // 绝对速度环积分限幅
+// 速度环参数（只被 pid_gimbal_speed 使用，该对象没有 pid_calc 调用点，不生效）
+// #define PITCH_ABSOLUTE_SPEED_PID_KP        3000.0f   // 绝对速度环比例系数
+// #define PITCH_ABSOLUTE_SPEED_PID_KI        0.0f     // 绝对速度环积分系数
+// #define PITCH_ABSOLUTE_SPEED_PID_KD        200.0f     // 绝对速度环微分系数
+// #define PITCH_ABSOLUTE_SPEED_PID_MAX_OUT   16000.0f // 绝对速度环最大输出
+// #define PITCH_ABSOLUTE_SPEED_PID_MAX_IOUT  10000.0f // 绝对速度环积分限幅
 
 // ============================ PITCH轴串级PID参数（自瞄）旧 ============================
 // 自瞄角度环参数
-#define PITCH_GYRO_ABSOLUTE_PID_KP_AC        40.5f    // 自瞄陀螺仪角度环比例系数
-#define PITCH_GYRO_ABSOLUTE_PID_KI_AC        0.0f     // 自瞄陀螺仪角度环积分系数
-#define PITCH_GYRO_ABSOLUTE_PID_KD_AC        0.50f    // 自瞄陀螺仪角度环微分系数
-#define PITCH_GYRO_ABSOLUTE_PID_MAX_OUT_AC   30.0f    // 自瞄陀螺仪角度环最大输出
-#define PITCH_GYRO_ABSOLUTE_PID_MAX_IOUT_AC  2.1f     // 自瞄陀螺仪角度环积分限幅
+// #define PITCH_GYRO_ABSOLUTE_PID_KP_AC        40.5f    // 自瞄陀螺仪角度环比例系数
+// #define PITCH_GYRO_ABSOLUTE_PID_KI_AC        0.0f     // 自瞄陀螺仪角度环积分系数
+// #define PITCH_GYRO_ABSOLUTE_PID_KD_AC        0.50f    // 自瞄陀螺仪角度环微分系数
+// #define PITCH_GYRO_ABSOLUTE_PID_MAX_OUT_AC   30.0f    // 自瞄陀螺仪角度环最大输出
+// #define PITCH_GYRO_ABSOLUTE_PID_MAX_IOUT_AC  2.1f     // 自瞄陀螺仪角度环积分限幅
 
 // 自瞄速度环参数
-#define PITCH_ABSOLUTE_SPEED_PID_KP_AC        3500.0f  // 自瞄绝对速度环比例系数
-#define PITCH_ABSOLUTE_SPEED_PID_KI_AC        0.0f     // 自瞄绝对速度环积分系数
-#define PITCH_ABSOLUTE_SPEED_PID_KD_AC        30.0f    // 自瞄绝对速度环微分系数
-#define PITCH_ABSOLUTE_SPEED_PID_MAX_OUT_AC   30000.0f // 自瞄绝对速度环最大输出
-#define PITCH_ABSOLUTE_SPEED_PID_MAX_IOUT_AC  1000.0f  // 自瞄绝对速度环积分限幅
+// #define PITCH_ABSOLUTE_SPEED_PID_KP_AC        3500.0f  // 自瞄绝对速度环比例系数
+// #define PITCH_ABSOLUTE_SPEED_PID_KI_AC        0.0f     // 自瞄绝对速度环积分系数
+// #define PITCH_ABSOLUTE_SPEED_PID_KD_AC        30.0f    // 自瞄绝对速度环微分系数
+// #define PITCH_ABSOLUTE_SPEED_PID_MAX_OUT_AC   30000.0f // 自瞄绝对速度环最大输出
+// #define PITCH_ABSOLUTE_SPEED_PID_MAX_IOUT_AC  1000.0f  // 自瞄绝对速度环积分限幅
 
 // ============================ 数据结构定义 ============================
 
@@ -455,56 +469,21 @@ extern uint8_t auto_mode_flag_qian;
  */
 extern uint8_t auto_mode_flag;
 
-/* ==================== YAW 轴软件限位与回位 ==================== */
-/* 机械行程（原始 ECD）：左 0x2388(9096) ~ 右 0xA9B0(43440)
- * 允许区间是「另外半圈」：从右极限 43440 继续增大，绕过 0 到 9096
- * 用相对右极限的偏移 phi 表示：phi = (ecd - 43440) mod 65536
- *   允许：phi ∈ [0, YAW_ECD_SPAN]
- *   禁止：phi ∈ (YAW_ECD_SPAN, 65536)
- * 注意：YAW_LIMIT_DIR 必须实测标定，填反会让回位往反方向跑 */
-#define YAW_ECD_LIMIT_L         9050        // 左极限 0x2388  
-#define YAW_ECD_LIMIT_R         40440       // 右极限 0xA9B0  越往右数越小
-#define YAW_ECD_SPAN            (((int32_t)YAW_ECD_LIMIT_L - (int32_t)YAW_ECD_LIMIT_R + 65536) % 65536)  // 允许区间长度，随 L/R 自动变化
-#define YAW_ECD_TOL             400         // 越界容差，超过才启动回位
-#define YAW_ECD_DEEP            4000        // 运行中越界超过这个深度才回中（约 22°），防止打限位时误触发
-#define YAW_ECD_SLOW            3000        // 减速区宽度，约 16.5°
-#define YAW_SLOW_RATE           6.0f        // 减速区起点允许的最大角速度 rad/s
-#define YAW_LIMIT_DIR           (+1)        // 标定：+1 表示正电流使 ECD 增大
-#define YAW_ECD_MARGIN          200         // 设定值最多走到限位内侧 200 counts，约 1.1°
-#define YAW_LIMIT_BRAKE_IQ      800         // 仍在朝限位外运动时的反向刹车电流
-#define YAW_LIMIT_RATE_EPS      50          // 认为“仍在朝外运动”的转速门限，rpm
-#define YAW_IMU_ECD_SIGN        (+1)        // +1：IMU yaw 增大方向与 ECD 增大方向一致；反了就填 -1
-
-#define YAW_SAFE_IQ             300         // 回位电流
-#define YAW_SAFE_SLOW           2000        // 回位末段减速距离
-#define YAW_SAFE_TIMEOUT_MS     10000       // 单次回位超时
-#define YAW_SAFE_STALL_MS       200         // 回位堵转判定时间
-#define YAW_SAFE_STALL_CNT      20          // 回位堵转位移门限
-#define YAW_BACKOFF_MS_1        300         // 第 1 次重试等待
-#define YAW_BACKOFF_MS_2        600         // 第 2 次重试等待
-#define YAW_BACKOFF_MS_3        1200        // 第 3 次重试等待
-
-#define YAW_RETREAT_CNT         1200        // 反退距离，约 6.6°
-#define YAW_RETREAT_IQ          600         // 反退电流
-#define YAW_RETREAT_MS          800         // 反退总超时
-#define YAW_RETREAT_STALL_MS    200         // 反退不动判定时间
-#define YAW_RETREAT_STALL_CNT   2           // 反退位移门限
-
-#define YAW_ECD_LOST_MS         20          // 0x141 反馈超时
-#define YAW_STALL_IQ            1500        // 运行堵转电流门限
-#define YAW_STALL_SPEED         50          // 运行堵转转速门限
-#define YAW_STALL_MS            300         // 运行堵转判定时间
-#define YAW_STALL_HOLD_MS       400         // 运行堵转停机时长
-
-typedef enum
-{
-    YAW_LIMIT_IDLE = 0,
-    YAW_LIMIT_RECOVER,
-    YAW_LIMIT_BACKOFF,
-    YAW_LIMIT_RETREAT,
-    YAW_LIMIT_MANUAL,
-    YAW_LIMIT_DONE,
-} yaw_limit_state_e;
+/* ==================== YAW 轴角度限制 ====================
+ * 电机行程不到一圈：编码器值先减零位，再把整圈映射到 -pi~pi，得到关节角。
+ * 四个角度把行程分成三段（单位弧度，a < b < c < d）：
+ *   a ~ b：只允许关节角增大（逆时针）
+ *   b ~ c：两个方向都允许
+ *   c ~ d：只允许关节角减小（顺时针）
+ *   a 之外、d 之外：两个方向都不允许
+ * 目标要往不允许的方向走时，直接把目标压到实际角度，这一拍就不出力。
+ * 零位、四个角度和方向符号都要实测标定。 */
+#define YAW_ENCODER_ZERO_COUNT   0           // 零位对应的编码器值
+#define YAW_LIMIT_ANGLE_A        (-PI)    // 弧度
+#define YAW_LIMIT_ANGLE_B        (-2.3f)    // 弧度
+#define YAW_LIMIT_ANGLE_C        ( 0.80f)    // 弧度
+#define YAW_LIMIT_ANGLE_D        ( PI)    // 弧度
+#define YAW_IMU_TO_JOINT_SIGN    (+1.0f)     // IMU yaw 与关节角同向为 +1，反向为 -1
 
 extern volatile uint32_t yaw_ecd_update_tick;
 
