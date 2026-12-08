@@ -73,6 +73,7 @@ static void mini_chassis_mode_set(gimbal_c_send_data_t *gimbal_send_data,gimbal_
 	
 	if(switch_is_up(mini_gimbal->gimbal_dt7_remote_control->rc.s[RIGHT])) //进入比赛模式
 	{
+		gimbal_send_data->chassis_mode=2;//不确定
 		gimbal_send_data->key_control=3;
 		
 		if(mini_gimbal->gimbal_dt7_remote_control->key.v&FORWARED)    //前
