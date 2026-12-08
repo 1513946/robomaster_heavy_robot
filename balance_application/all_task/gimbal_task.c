@@ -56,6 +56,8 @@ static fp32 Gimbal_Pitch_RotorRpm_To_JointRate(fp32 rotor_rpm, fp32 scale);   /*
 static fp32 Gimbal_Pitch_Remote_JointRate(const gimbal_control_t *g);         /* 遥控器俯仰杆 -> 目标角速度 */
 static void Gimbal_Pitch_Limit_Setpoint_Lead(gimbal_control_t *g);            /* 限制摇杆设定值的超前量 */
 static fp32 Gimbal_Pitch_Acceleration_Feedforward(fp32 joint_acc, fp32 joint_rate); /* 视觉角加速度前馈 -> 电流 */
+static fp32 Gimbal_Yaw_Remote_AngleRate(const gimbal_control_t *g);            /* 遥控器/鼠标 -> yaw 目标角速度 */
+static fp32 Gimbal_Yaw_Acceleration_Feedforward(fp32 joint_acc, fp32 joint_rate); /* 视觉角加速度前馈 -> 电流 */
 static fp32 Gimbal_Pitch_Speed_Loop(gimbal_control_t *g, fp32 joint_rate_target, pid_type_def *pid); /* 转速环：角速度目标 -> 电流 */
 /* ==================== YAW 轴角度限制 ==================== */
 static fp32    Yaw_Joint_Angle(uint16_t ecd);
@@ -138,9 +140,9 @@ static void Gimbal_Init(gimbal_control_t *hero_gimbal_init)
     hero_gimbal_init->pitch_gimbal_motor.gimbal_motor_mode = MOTOR_ZERO_FORCE;
     hero_gimbal_init->pitch_gimbal_motor.gimbal_motor_mode_last = MOTOR_ZERO_FORCE;
     
-    // 初始化云台方向状态
-	hero_gimbal_init->gimbal_angle_change.gimbal_change = GIMABL_NOMAL_FORWARD;  // 默认前向
-	hero_gimbal_init->gimbal_angle_change.gimbal_change_last = GIMABL_NOMAL_FORWARD;
+    // 一键掉头已停用，当前流程未读取方向状态
+    // hero_gimbal_init->gimbal_angle_change.gimbal_change = GIMABL_NOMAL_FORWARD;  // 默认前向
+    // hero_gimbal_init->gimbal_angle_change.gimbal_change_last = GIMABL_NOMAL_FORWARD;
     
     // 初始化Yaw轴零位
 	hero_gimbal_init->yaw_gimbal_motor.relative_ecd_aero = YAW_ZERO_ANGLE_SET;
@@ -148,15 +150,15 @@ static void Gimbal_Init(gimbal_control_t *hero_gimbal_init)
     // 获取PC数据指针
 	hero_gimbal_init->hero_pc = get_crg_pc_point();
     
-    // 初始化角度计算相关变量
-	hero_gimbal_init->yaw_gimbal_motor.feed_angle_cacl.in = 0;
-	hero_gimbal_init->yaw_gimbal_motor.feed_angle_cacl.last_in = 0;
+    // 旧 Yaw 角度前馈状态，当前流程未读取
+    // hero_gimbal_init->yaw_gimbal_motor.feed_angle_cacl.in = 0;
+    // hero_gimbal_init->yaw_gimbal_motor.feed_angle_cacl.last_in = 0;
     
-    // 初始化YAW轴相对编码器PID控制器
-	fp32 yaw_speed_relative[3] = {YAW_ANGLE_KP_RELATIVE, YAW_ANGLE_KI_RELATIVE, YAW_ANGLE_KD_RELATIVE};
-    fp32 yaw_angle_relative[3] = {YAW_SPEED_KP_RELATIVE, YAW_SPEED_KI_RELATIVE, YAW_SPEED_KD_RELATIVE};
-	pid_init(&hero_gimbal_init->yaw_gimbal_motor.pid_gimbal_angle_relative, PID_POSITION, yaw_angle_relative, YAW_ANGLE_MAX_RELATIVE, YAW_ANGLE_I_MAX_RELATIVE);
-	pid_init(&hero_gimbal_init->yaw_gimbal_motor.pid_gimbal_speed_relative, PID_POSITION, yaw_speed_relative, YAW_SPEED_MAX_RELATIVE, YAW_SPEED_I_MAX_RELATIVE);
+    // Yaw 相对编码器 PID，当前控制计算未调用
+    // fp32 yaw_speed_relative[3] = {YAW_ANGLE_KP_RELATIVE, YAW_ANGLE_KI_RELATIVE, YAW_ANGLE_KD_RELATIVE};
+    // fp32 yaw_angle_relative[3] = {YAW_SPEED_KP_RELATIVE, YAW_SPEED_KI_RELATIVE, YAW_SPEED_KD_RELATIVE};
+    // pid_init(&hero_gimbal_init->yaw_gimbal_motor.pid_gimbal_angle_relative, PID_POSITION, yaw_angle_relative, YAW_ANGLE_MAX_RELATIVE, YAW_ANGLE_I_MAX_RELATIVE);
+    // pid_init(&hero_gimbal_init->yaw_gimbal_motor.pid_gimbal_speed_relative, PID_POSITION, yaw_speed_relative, YAW_SPEED_MAX_RELATIVE, YAW_SPEED_I_MAX_RELATIVE);
     
     // 初始化YAW轴陀螺仪PID控制器
 	fp32 yaw_speed[3] = {YAW_SPEED_KP, YAW_SPEED_KI, YAW_SPEED_KD};
@@ -170,12 +172,11 @@ static void Gimbal_Init(gimbal_control_t *hero_gimbal_init)
     pid_init(&hero_gimbal_init->yaw_gimbal_motor.pid_gimbal_angle_ac, PID_POSITION, yaw_angle_ac, YAW_ANGLE_AC_MAX, YAW_ANGLE_I_AC_MAX);
 	pid_init(&hero_gimbal_init->yaw_gimbal_motor.pid_gimbal_speed_ac, PID_POSITION, yaw_speed_ac, YAW_SPEED_AC_MAX, YAW_SPEED_I_AC_MAX);
     
-    /* 初始化PITCH轴LQR控制器：唯一调用点是 Gimbal_Control_Cacl() 的 MOTOR_ENCONDE 分支里的 lqr_cal()。
-     * Gimbal_Set_Mode() 不会给出 GIMBAL_ENCONDE，这条分支实际进不去，这一组参数当前不生效。 */
-    fp32 pitch_speed[4] = {PITCH_SPEED_KP, PITCH_SPEED_KI, PITCH_SPEED_I_MAX, PITCH_SPEED_MAX};
-    fp32 pitch_angle[4] = {PITCH_ANGLE_KP, PITCH_ANGLE_KI, PITCH_ANGLE_I_MAX, PITCH_ANGLE_MAX};
-    fp32 pitch_current[4] = {PITCH_CURRENT_KP, 0, 0, PITCH_CURRENT_MAX};
-    lqr_init(&hero_gimbal_init->pitch_gimbal_motor.lqr, pitch_speed, pitch_angle, pitch_current, 30000);
+    // Pitch 编码器模式 LQR，当前控制计算未调用
+    // fp32 pitch_speed[4] = {PITCH_SPEED_KP, PITCH_SPEED_KI, PITCH_SPEED_I_MAX, PITCH_SPEED_MAX};
+    // fp32 pitch_angle[4] = {PITCH_ANGLE_KP, PITCH_ANGLE_KI, PITCH_ANGLE_I_MAX, PITCH_ANGLE_MAX};
+    // fp32 pitch_current[4] = {PITCH_CURRENT_KP, 0, 0, PITCH_CURRENT_MAX};
+    // lqr_init(&hero_gimbal_init->pitch_gimbal_motor.lqr, pitch_speed, pitch_angle, pitch_current, 30000);
 
     /* 初始化PITCH轴角度环（遥控器模式）
      * 调用点：Gimbal_Control_Cacl() 的 GIMBAL_GYRO 分支，pid_calc(&pid_gimbal_angle, ...) */
@@ -208,11 +209,11 @@ static void Gimbal_Init(gimbal_control_t *hero_gimbal_init)
 	hero_gimbal_init->pitch_gimbal_motor.absolute_angle_set = hero_gimbal_init->pitch_gimbal_motor.relative_angle_set = 0;
 	hero_gimbal_init->yaw_gimbal_motor.absolute_angle_set = hero_gimbal_init->yaw_gimbal_motor.relative_angle_set = 0;
     
-    // 初始化云台方向变化相关参数
-	hero_gimbal_init->gimbal_angle_change.gimbal_change_flag = 0;
-	hero_gimbal_init->gimbal_angle_change.gimbal_change_time = 0;
-	hero_gimbal_init->gimbal_angle_change.gimbal_change_chassis_time = 0;
-	hero_gimbal_init->gimbal_angle_change.gimbal_chnamge_chassis_flag = 0;
+    // 一键掉头已停用，当前流程未读取标志和计数器
+    // hero_gimbal_init->gimbal_angle_change.gimbal_change_flag = 0;
+    // hero_gimbal_init->gimbal_angle_change.gimbal_change_time = 0;
+    // hero_gimbal_init->gimbal_angle_change.gimbal_change_chassis_time = 0;
+    // hero_gimbal_init->gimbal_angle_change.gimbal_chnamge_chassis_flag = 0;
     
     // 更新反馈数据
     Gimbal_Feedback_Updata(hero_gimbal_init);
@@ -240,7 +241,11 @@ static void Gimbal_Set_Mode(gimbal_control_t *hero_gimbal_set_mode)
 		{
 			hero_gimbal_set_mode->gimbal_mode = GIMBAL_AUTO;
 		}
-        
+        else if (switch_is_down(hero_gimbal_set_mode->gimbal_dt7_remote_control->rc.s[LEFT]))
+        {
+            hero_gimbal_set_mode->gimbal_mode = GIMBAL_ZERO_FORCE;
+        }
+
 /* ===== ONE-KEY TURN-AROUND DISABLED (kept for rollback) =====
 		else  // 开启自瞄的时候不允许掉头
 		{
@@ -286,32 +291,28 @@ static void Gimbal_Set_Mode(gimbal_control_t *hero_gimbal_set_mode)
 
 */
 	}
-	else  // 调试模式
+	else if(switch_is_mid(hero_gimbal_set_mode->gimbal_dt7_remote_control->rc.s[RIGHT]))// 调试模式  右中
 	{
-        // 根据右拨杆位置设置模式
-		if(switch_is_down(hero_gimbal_set_mode->gimbal_dt7_remote_control->rc.s[RIGHT]))
-		{
-			hero_gimbal_set_mode->gimbal_mode = GIMBAL_GYRO;
-		}
-		else if(switch_is_mid(hero_gimbal_set_mode->gimbal_dt7_remote_control->rc.s[RIGHT]))
-		{
-			hero_gimbal_set_mode->gimbal_mode = GIMBAL_GYRO;
-		}
+        hero_gimbal_set_mode->gimbal_mode = GIMBAL_GYRO;  
         
         // 调试模式下的自瞄控制
-		if(hero_gimbal_set_mode->gimbal_mode == GIMBAL_GYRO)
-		{
-			if(switch_is_down(hero_gimbal_set_mode->gimbal_dt7_remote_control->rc.s[LEFT]) || 
-               switch_is_mid(hero_gimbal_set_mode->gimbal_dt7_remote_control->rc.s[LEFT]))
-			{
-				hero_gimbal_set_mode->gimbal_mode = GIMBAL_GYRO;
-			}
-			else
-			{
-				hero_gimbal_set_mode->gimbal_mode = GIMBAL_AUTO;
-			}
-		}
+		// if(hero_gimbal_set_mode->gimbal_mode == GIMBAL_GYRO)
+		// {
+		// 	if(switch_is_down(hero_gimbal_set_mode->gimbal_dt7_remote_control->rc.s[LEFT]) || 
+        //        switch_is_mid(hero_gimbal_set_mode->gimbal_dt7_remote_control->rc.s[LEFT]))
+		// 	{
+		// 		hero_gimbal_set_mode->gimbal_mode = GIMBAL_GYRO;
+		// 	}
+		// 	else
+		// 	{
+		// 		hero_gimbal_set_mode->gimbal_mode = GIMBAL_AUTO;
+		// 	}
+		// }
 	}
+    else if(switch_is_down(hero_gimbal_set_mode->gimbal_dt7_remote_control->rc.s[RIGHT]))//右下
+    {
+         hero_gimbal_set_mode->gimbal_mode = GIMBAL_AUTO;
+    }
     
     // 根据云台模式设置电机模式
     if(hero_gimbal_set_mode->gimbal_mode == GIMBAL_ZERO_FORCE)
@@ -599,7 +600,7 @@ static fp32 Gimbal_Pitch_Clamp(fp32 angle)
 #define PITCH_SCREW_A2B2_MM2      51984.1936f /* a^2+b^2 */
 #define PITCH_SCREW_LMIN_MM       0//121.49f  /* 行程内丝杆长度范围，机构几何推导 */
 #define PITCH_SCREW_LMAX_MM       300  // 254.43f
-#define PITCH_SCREW_K_MIN         5.0e-8f  /* k 合理范围（导程2mm+减速19.2 时为 1.18e-5~1.67e-5），拦配置错误 */
+#define PITCH_SCREW_K_MIN         5.0e-8f  /* k 合理范围（导程2mm+减速19.2 时为 1.18e-5~1.67e-5），这个合理的范围是拿仿真跑出来的，实际上的范围要比这个大，不然会误判，拦配置错误 */
 #define PITCH_SCREW_K_MAX         4.0e-5f
 
 /* 转子 rpm -> 云台 pitch 角速度 (rad/s) 的换算系数，依赖当前俯仰角 gamma */
@@ -618,10 +619,10 @@ static fp32 Gimbal_Pitch_Geometry_Scale(const gimbal_control_t *g)
         return 0.0f;
     }
 
-    gamma = g->pitch_gimbal_motor.absolute_angle;   /* IMU 机构相对角，rad（底盘关系数按 0） */
+    gamma = g->pitch_gimbal_motor.absolute_angle;   /* 云台相对地盘的角度   IMU 机构相对角，rad（底盘关系数按 0） */
 
     /* 数值保护：IMU 未就绪或数据异常（NaN 比较自然失败）时返回 0 */
-    if (!(gamma > -1.0f && gamma < 1.0f))
+    if (!(gamma > -2.0f && gamma < 2.0f))
     {
         err_num_scale=1;
         pitch_geom_err_cnt++;
@@ -754,6 +755,47 @@ static fp32 Gimbal_Pitch_Acceleration_Feedforward(fp32 joint_acc, fp32 joint_rat
 }
 
 /**
+ * @brief 遥控器偏航杆/鼠标 -> YAW 目标角速度
+ * @param g 云台控制结构体指针
+ * @return 目标角速度，rad/s
+ * @note 和 Gimbal_Absolute_Angle_Control() 里的 yaw 增量是同一套算法，这里换算成 rad/s。
+ *       只用在自瞄丢目标时的角速度前馈。
+ */
+static fp32 Gimbal_Yaw_Remote_AngleRate(const gimbal_control_t *g)
+{
+    int16_t yaw_channel = 0;
+
+    if (g == NULL || g->gimbal_dt7_remote_control == NULL)
+    {
+        return 0.0f;
+    }
+
+    Remote_Deadband_Limit(g->gimbal_dt7_remote_control->rc.ch[YAW_CHANNEL], yaw_channel, RC_DEADBAND);
+
+    return ((fp32)yaw_channel * (fp32)YAW_RC_SEN
+            - g->gimbal_dt7_remote_control->mouse.x * (fp32)YAW_MOUSE_SEN) / GIMBAL_DT;
+}
+
+/**
+ * @brief YAW 视觉角加速度/角速度前馈换算成电流
+ * @param joint_acc 视觉给的目标角加速度，rad/s^2
+ * @param joint_rate 视觉给的目标角速度，rad/s
+ * @return 电流指令增量
+ * @note tau = J*alpha_r + b*omega_r [N*m]，按 tau/Kt 换成安培，再换成 yaw 电流指令刻度。
+ *       增益 YAW_AUTO_ACCEL_FF_GAIN 默认 0，台架标定后再打开；方向反了把增益填负数。
+ */
+static fp32 Gimbal_Yaw_Acceleration_Feedforward(fp32 joint_acc, fp32 joint_rate)
+{
+    fp32 torque;
+    fp32 current;
+
+    torque = (fp32)YAW_AUTO_INERTIA * joint_acc + (fp32)YAW_AUTO_VISCOUS * joint_rate;
+    current = torque / (fp32)YAW_MOTOR_TORQUE_CONSTANT * (fp32)YAW_CURRENT_COUNT_PER_AMPERE;
+
+    return (fp32)YAW_AUTO_ACCEL_FF_GAIN * current;
+}
+
+/**
  * @brief pitch 转速环：角速度目标 -> 电机目标转速 -> 电流
  * @param pid 遥控模式传 &pid_gimbal_screw_speed，自瞄传 &pid_gimbal_screw_speed_ac
  * @note 目标先经丝杆运动学换算成电机转速，再和实测转速做 PID；
@@ -761,7 +803,7 @@ static fp32 Gimbal_Pitch_Acceleration_Feedforward(fp32 joint_acc, fp32 joint_rat
  *       反馈每拍都进一阶低通：必须逐拍更新，不能只在恢复有效时播种一次，
  *       否则 PID 会一直用第一次的采样值。
  */
-float filter_a=0.7;
+float filter_a=1.0;
 static fp32 Gimbal_Pitch_Speed_Loop(gimbal_control_t *g, fp32 joint_rate_target, pid_type_def *pid)
 {
     fp32 scale;
@@ -774,7 +816,7 @@ static fp32 Gimbal_Pitch_Speed_Loop(gimbal_control_t *g, fp32 joint_rate_target,
         return 0.0f;
     }
 
-    scale = Gimbal_Pitch_Geometry_Scale(g);
+    scale = Gimbal_Pitch_Geometry_Scale(g);//电机的转速和云台角速度的转换系数scale，scale的大小受到云台pitch的相对角度的影响，推导公式见相关的.md文档
     if (!(scale > 0.0f))
     {
         /* 几何/数据无效：冻结滤波器，本周期不出力，避免脏数据进 PID */
@@ -965,45 +1007,47 @@ static void Gimbal_Mode_Set_Control(gimbal_control_t *hero_gimbal_mode_set_contr
  */
 static void Gimbal_Control_Cacl(gimbal_control_t *hero_gimbal_control_cacl)
 {
+    
+    
+    // 编码器模式  //由于27赛季的联盟赛采用的丝杆，所以现在没有编码器模式
+    // else if(hero_gimbal_control_cacl->yaw_gimbal_motor.gimbal_motor_mode == MOTOR_ENCONDE)
+    // {
+    //     // YAW轴：相对角度PID控制
+	// 	hero_gimbal_control_cacl->yaw_gimbal_motor.relative_omega_set = 
+    //         pid_calc_gimbal(&hero_gimbal_control_cacl->yaw_gimbal_motor.pid_gimbal_angle_relative,
+    //                        hero_gimbal_control_cacl->yaw_gimbal_motor.relative_angle,
+    //                        hero_gimbal_control_cacl->yaw_gimbal_motor.relative_angle_set);
+        
+	// 	hero_gimbal_control_cacl->yaw_gimbal_motor.give_current = 
+    //         pid_calc(&hero_gimbal_control_cacl->yaw_gimbal_motor.pid_gimbal_speed_relative,
+    //                 hero_gimbal_control_cacl->yaw_gimbal_motor.relative_omega,
+    //                 hero_gimbal_control_cacl->yaw_gimbal_motor.relative_omega_set);
+        
+    //     // PITCH轴：LQR控制
+	// 	fp32 pitch_feedback_enconde[3] = {
+    //         (fp32) hero_gimbal_control_cacl->pitch_gimbal_motor.relative_omega,
+    //         (fp32) hero_gimbal_control_cacl->pitch_gimbal_motor.relative_angle,
+    //         (fp32) hero_gimbal_control_cacl->pitch_gimbal_motor.gimbal_motor_measure->given_current
+    //     };
+        
+	// 	fp32 pitch_set_enconde[3] = {
+    //         0,
+    //         (fp32) hero_gimbal_control_cacl->pitch_gimbal_motor.relative_angle_set,
+    //         0
+    //     };
+        
+	// 	hero_gimbal_control_cacl->pitch_gimbal_motor.give_current = 
+    //         lqr_cal(&hero_gimbal_control_cacl->pitch_gimbal_motor.lqr,
+    //                pitch_feedback_enconde,
+    //                pitch_set_enconde);
+    // }
+    // 陀螺仪模式
     // 无力模式
     if(hero_gimbal_control_cacl->yaw_gimbal_motor.gimbal_motor_mode == MOTOR_ZERO_FORCE)
     {
         hero_gimbal_control_cacl->yaw_gimbal_motor.give_current = 0;
         hero_gimbal_control_cacl->pitch_gimbal_motor.give_current = 0;
     }
-    // 编码器模式
-    else if(hero_gimbal_control_cacl->yaw_gimbal_motor.gimbal_motor_mode == MOTOR_ENCONDE)
-    {
-        // YAW轴：相对角度PID控制
-		hero_gimbal_control_cacl->yaw_gimbal_motor.relative_omega_set = 
-            pid_calc_gimbal(&hero_gimbal_control_cacl->yaw_gimbal_motor.pid_gimbal_angle_relative,
-                           hero_gimbal_control_cacl->yaw_gimbal_motor.relative_angle,
-                           hero_gimbal_control_cacl->yaw_gimbal_motor.relative_angle_set);
-        
-		hero_gimbal_control_cacl->yaw_gimbal_motor.give_current = 
-            pid_calc(&hero_gimbal_control_cacl->yaw_gimbal_motor.pid_gimbal_speed_relative,
-                    hero_gimbal_control_cacl->yaw_gimbal_motor.relative_omega,
-                    hero_gimbal_control_cacl->yaw_gimbal_motor.relative_omega_set);
-        
-        // PITCH轴：LQR控制
-		fp32 pitch_feedback_enconde[3] = {
-            (fp32) hero_gimbal_control_cacl->pitch_gimbal_motor.relative_omega,
-            (fp32) hero_gimbal_control_cacl->pitch_gimbal_motor.relative_angle,
-            (fp32) hero_gimbal_control_cacl->pitch_gimbal_motor.gimbal_motor_measure->given_current
-        };
-        
-		fp32 pitch_set_enconde[3] = {
-            0,
-            (fp32) hero_gimbal_control_cacl->pitch_gimbal_motor.relative_angle_set,
-            0
-        };
-        
-		hero_gimbal_control_cacl->pitch_gimbal_motor.give_current = 
-            lqr_cal(&hero_gimbal_control_cacl->pitch_gimbal_motor.lqr,
-                   pitch_feedback_enconde,
-                   pitch_set_enconde);
-    }
-    // 陀螺仪模式
     else if(hero_gimbal_control_cacl->yaw_gimbal_motor.gimbal_motor_mode == MOTOR_GYRO)
     {
         // 普通陀螺仪模式
@@ -1051,20 +1095,23 @@ static void Gimbal_Control_Cacl(gimbal_control_t *hero_gimbal_control_cacl)
         // 自动瞄准模式：使用独立的 yaw / pitch PID
         else if(hero_gimbal_control_cacl->gimbal_mode == GIMBAL_AUTO)
         {
-            fp32 yaw_rate;
+            fp32 yaw_rate = 0.0f;
 
-            /* ---------- YAW：自瞄角度环 -> 自瞄速度环 ---------- */
+            /* ---------- YAW：自瞄角度环 -> 自瞄速度环，叠加视觉前馈 ----------
+             * 有效目标：角速度前馈直接用上位机的 pc_yaw_vel；
+             * 丢目标：遥控器接管，前馈改用摇杆/鼠标换出来的角速度；
+             * 加速度前馈只在视觉链路还活着（20 ms 内收到过帧）时补，链路断了当 0。 */
             yaw_rate = pid_calc_gimbal(&hero_gimbal_control_cacl->yaw_gimbal_motor.pid_gimbal_angle_ac,
                                        hero_gimbal_control_cacl->yaw_gimbal_motor.absolute_angle,
                                        hero_gimbal_control_cacl->yaw_gimbal_motor.absolute_angle_set);
 
-            if (yaw_rate > (fp32)YAW_ANGLE_AC_MAX)
+            if (auto_target_active)
             {
-                yaw_rate = (fp32)YAW_ANGLE_AC_MAX;
+                yaw_rate += (fp32)YAW_AUTO_RATE_FF_GAIN * hero_gimbal_control_cacl->hero_pc->pc_yaw_vel;
             }
-            else if (yaw_rate < -(fp32)YAW_ANGLE_AC_MAX)
+            else
             {
-                yaw_rate = -(fp32)YAW_ANGLE_AC_MAX;
+                yaw_rate += Gimbal_Yaw_Remote_AngleRate(hero_gimbal_control_cacl);
             }
 
             hero_gimbal_control_cacl->yaw_gimbal_motor.absolute_gyro_set = yaw_rate;
@@ -1073,40 +1120,48 @@ static void Gimbal_Control_Cacl(gimbal_control_t *hero_gimbal_control_cacl)
                          hero_gimbal_control_cacl->yaw_gimbal_motor.absolute_gyro,
                          hero_gimbal_control_cacl->yaw_gimbal_motor.absolute_gyro_set);
 
+            if ((hero_gimbal_control_cacl->hero_pc != NULL) &&
+                (hero_gimbal_control_cacl->hero_pc->pc_enable_flag > 0))
+            {
+                hero_gimbal_control_cacl->yaw_gimbal_motor.give_current +=
+                    Gimbal_Yaw_Acceleration_Feedforward(hero_gimbal_control_cacl->hero_pc->pc_yaw_acc,
+                                                        hero_gimbal_control_cacl->hero_pc->pc_yaw_vel);
+            }
+
             /* ---------- PITCH：角度环 -> 丝杆转速环，叠加视觉前馈 ----------
              * 轨迹前馈 J*alpha_r + b*omega_r 拆成两部分：
              *   角速度部分直接加到角速度目标（本来就知道该以多快转过去）；
              *   力矩部分按 tau/Kt 换成电流，补在转速环输出上。
              * 视觉丢目标时遥控器接管，摇杆角速度当作前馈。 */
             {
-                fp32 joint_rate_target;
+                fp32 pitch_rate_target=0;
 
-                joint_rate_target = pid_calc(&hero_gimbal_control_cacl->pitch_gimbal_motor.pid_gimbal_angle_ac,
+                pitch_rate_target = pid_calc(&hero_gimbal_control_cacl->pitch_gimbal_motor.pid_gimbal_angle_ac,
                                              hero_gimbal_control_cacl->pitch_gimbal_motor.absolute_angle,
                                              hero_gimbal_control_cacl->pitch_gimbal_motor.absolute_angle_set);
 
                 if (auto_target_active)
                 {
-                    joint_rate_target += (fp32)PITCH_AUTO_RATE_FF_GAIN
+                    pitch_rate_target += (fp32)PITCH_AUTO_RATE_FF_GAIN
                                        * hero_gimbal_control_cacl->hero_pc->pc_pitch_vel;
                 }
                 else
                 {
-                    joint_rate_target += Gimbal_Pitch_Remote_JointRate(hero_gimbal_control_cacl);
+                    pitch_rate_target += Gimbal_Pitch_Remote_JointRate(hero_gimbal_control_cacl);
                 }
 
-                if (joint_rate_target > (fp32)PITCH_AUTO_RATE_LIMIT_RAD)
-                {
-                    joint_rate_target = (fp32)PITCH_AUTO_RATE_LIMIT_RAD;
-                }
-                else if (joint_rate_target < -(fp32)PITCH_AUTO_RATE_LIMIT_RAD)
-                {
-                    joint_rate_target = -(fp32)PITCH_AUTO_RATE_LIMIT_RAD;
-                }
+                // if (pitch_rate_target > (fp32)PITCH_AUTO_RATE_LIMIT_RAD)
+                // {
+                //     pitch_rate_target = (fp32)PITCH_AUTO_RATE_LIMIT_RAD;
+                // }
+                // else if (pitch_rate_target < -(fp32)PITCH_AUTO_RATE_LIMIT_RAD)
+                // {
+                //     pitch_rate_target = -(fp32)PITCH_AUTO_RATE_LIMIT_RAD;
+                // }
 
                 hero_gimbal_control_cacl->pitch_gimbal_motor.give_current =
                     Gimbal_Pitch_Speed_Loop(hero_gimbal_control_cacl,
-                                            joint_rate_target,
+                                            pitch_rate_target,
                                             &hero_gimbal_control_cacl->pitch_gimbal_motor.pid_gimbal_screw_speed_ac);
 
                 if (auto_target_active)
@@ -1186,6 +1241,24 @@ extern gimbal_control_t *get_gimbal_control_point(void)
 fp32 get_pitch_speed_filt(void)
 {
     return Gimbal_Pitch_RotorRpm_To_JointRate(pitch_rpm_filt, pitch_scale_last);
+}
+
+/* 读取当前丝杆转速环的限幅后目标和实际使用的换算系数，仅供调试。 */
+void get_pitch_speed_loop_debug(fp32 *target_rpm, fp32 *scale)
+{
+    const gimbal_motor_t *pitch = &mini_gimbal.pitch_gimbal_motor;
+
+    *target_rpm = 0.0f;
+    *scale = 0.0f;
+    if (pitch->gimbal_motor_mode != MOTOR_GYRO || !pitch_scale_valid_prev)
+    {
+        return;
+    }
+
+    *target_rpm = (mini_gimbal.gimbal_mode == GIMBAL_AUTO)
+                  ? pitch->pid_gimbal_screw_speed_ac.set
+                  : pitch->pid_gimbal_screw_speed.set;
+    *scale = pitch_scale_last;
 }
 
 /**

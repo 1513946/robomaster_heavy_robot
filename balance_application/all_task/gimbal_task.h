@@ -103,14 +103,14 @@
 #define GIMBAL_PITCH_RELATIVE_MIN_ANGLE  -0.368f      // PITCH相对角度下限（弧度）
 
 // PITCH轴绝对角度限制（陀螺仪角度）
-#define GIMBAL_PITCH_ABSOULATE_MAX_ANGLE  0.905398f  // PITCH绝对角度上限（弧度，）
-#define GIMBAL_PITCH_ABSOULATE_MIN_ANGLE -0.285398f  // PITCH绝对角度下限（弧度，）
+#define GIMBAL_PITCH_ABSOULATE_MAX_ANGLE  0.905398f  // PITCH绝对角度上限（弧度，）现在已经不再使用了
+#define GIMBAL_PITCH_ABSOULATE_MIN_ANGLE -0.285398f  // PITCH绝对角度下限（弧度，）     
 // PITCH 设定值行程限制和电流方向
 #define PITCH_TRAVEL_MAX_RAD       GIMBAL_PITCH_ABSOULATE_MAX_ANGLE   /* 抬头上限（IMU pitch） */
 #define PITCH_TRAVEL_MIN_RAD       GIMBAL_PITCH_ABSOULATE_MIN_ANGLE   /* 低头下限（IMU pitch） */
 
-#define Pitch_High_Max           0.7f
-#define Pitch_Low_Min            -0.2f
+#define Pitch_High_Max           0.7f         //pitch的最大角度
+#define Pitch_Low_Min            -0.2f        //pitch的最小角度rad
 
 #define PITCH_TRAVEL_DIR           (-1)       /* 手柄上推是低头，故正电流对应 pitch 减小 */
 
@@ -236,7 +236,11 @@
 
 // ============================ YAW轴控制参数（自瞄模式） ============================
 /* 自瞄 yaw 的 PID 数据和普通模式完全一致（你实测这套数据不错），。。
- * 只是对象独立，后续自瞄要单独调时不会影响普通模式。 */
+ * 只是对象独立，后续自瞄要单独调时不会影响普通模式。
+ * 调用点：
+ *   YAW_ANGLE_*_AC  -> Gimbal_Control_Cacl() 的 GIMBAL_AUTO 分支：pid_calc_gimbal(&pid_gimbal_angle_ac, ...)
+ *   YAW_SPEED_*_AC  -> 同一个分支：pid_calc(&pid_gimbal_speed_ac, ...)
+ *   YAW_AUTO_*_FF_* -> 同一个分支的视觉前馈，参数在下面单独的块里 */
 // 自瞄角度控制
 #define YAW_ANGLE_KP_AC       25.0f        // 25.0f，与普通模式相同
 #define YAW_ANGLE_KI_AC       0.0f         // 0.0f
@@ -254,6 +258,19 @@
 // 自瞄电流控制
 #define YAW_CURRENT_KP_AC     0                // 自瞄电流环比例系数（未使用）
 #define YAW_CURRENT_AC_MAX    2000             // 自瞄电流环最大输出，与 CAN 限幅一致
+
+/* ==================== YAW 自瞄前馈（只在 GIMBAL_AUTO 里使用） ====================
+ * 数据来自上位机：pc_yaw_vel (rad/s)、pc_yaw_acc (rad/s^2)，收帧时已统一符号。
+ * 调用点：Gimbal_Control_Cacl() 的 GIMBAL_AUTO 分支。
+ *   角速度前馈：有效目标用 pc_yaw_vel；丢目标改用摇杆/鼠标换出来的角速度；
+ *   加速度前馈：tau = J*alpha + b*omega，按 tau/Kt 换成电流，视觉链路超时才当 0。
+ * 下面四个物理量是占位值，台架标定后再改；增益为 0 表示不启用。 */
+#define YAW_AUTO_RATE_FF_GAIN          1.0f    // 视觉角速度前馈增益，0 关闭
+#define YAW_AUTO_ACCEL_FF_GAIN         0.0f    // 视觉角加速度前馈增益，标定后再开；方向反了填负数
+#define YAW_AUTO_INERTIA               0.005f  // J，N*m*s^2/rad（待标定）
+#define YAW_AUTO_VISCOUS               0.010f  // b，N*m/(rad/s)（待标定）
+#define YAW_MOTOR_TORQUE_CONSTANT      0.02f   // 9025 转矩常数，N*m/A（待标定）
+#define YAW_CURRENT_COUNT_PER_AMPERE   819.2f  // 电流指令刻度，每安培多少码值（待标定）
 
 // ============================ 数据结构定义 ============================
 
@@ -276,7 +293,7 @@ typedef struct
  * @brief 云台控制模式枚举
  * @note 定义云台的不同工作模式
  */
-typedef enum
+typedef enum   //27赛季没有编码器模式
 {
 	GIMBAL_ZERO_FORCE,  // 云台无力模式
 	GIMBAL_GYRO,        // 云台绝对角度控制模式（基于陀螺仪）
@@ -404,6 +421,8 @@ extern gimbal_control_t *get_gimbal_control_point(void);
  * @brief 获取 pitch 速度环滤波后的实际云台角速度（rad/s），调试通道用
  */
 extern fp32 get_pitch_speed_filt(void);
+/* 输出单位分别为 rpm 和 (rad/s)/rpm，丝杆转速环无效时输出 0。 */
+extern void get_pitch_speed_loop_debug(fp32 *target_rpm, fp32 *scale);
 
 /**
  * @brief 自动模式标志（前哨站）
