@@ -265,10 +265,10 @@
  *   角速度前馈：有效目标用 pc_yaw_vel；丢目标改用摇杆/鼠标换出来的角速度；
  *   加速度前馈：tau = J*alpha + b*omega，按 tau/Kt 换成电流，视觉链路超时才当 0。
  * 下面四个物理量是占位值，台架标定后再改；增益为 0 表示不启用。 */
-#define YAW_AUTO_RATE_FF_GAIN          1.0f    // 视觉角速度前馈增益，0 关闭
+#define YAW_AUTO_RATE_FF_GAIN          0.0f    // 视觉角速度前馈增益，0 关闭
 #define YAW_AUTO_ACCEL_FF_GAIN         0.0f    // 视觉角加速度前馈增益，标定后再开；方向反了填负数
-#define YAW_AUTO_INERTIA               0.005f  // J，N*m*s^2/rad（待标定）
-#define YAW_AUTO_VISCOUS               0.010f  // b，N*m/(rad/s)（待标定）
+#define YAW_AUTO_INERTIA               0.00f  // J，N*m*s^2/rad（待标定）
+#define YAW_AUTO_VISCOUS               0.00f  // b，N*m/(rad/s)（待标定）
 #define YAW_MOTOR_TORQUE_CONSTANT      0.02f   // 9025 转矩常数，N*m/A（待标定）
 #define YAW_CURRENT_COUNT_PER_AMPERE   819.2f  // 电流指令刻度，每安培多少码值（待标定）
 

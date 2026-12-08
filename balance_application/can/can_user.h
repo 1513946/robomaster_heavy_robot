@@ -98,6 +98,12 @@ typedef struct
 	uint8_t robot_level;
 }gimbal_c_get_data_t;
 
+
+/*0 → CHASSIS_ZERO_FORCE，底盘无力，四轮电流指令清零。
+1 → CHASSIS_NO_MOVE，底盘不移动模式，前后、横移和转向速度目标置零。
+2 → CHASSIS_NO_FOLLOW_GIMBAL，底盘不跟随云台。
+3 → CHASSIS_FOLLOW_GIMBAL，底盘跟随云台。
+*/
 typedef struct 
 {
 	int16_t x_rc_data;        //16位 X_rc
