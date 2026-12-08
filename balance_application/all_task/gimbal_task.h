@@ -105,23 +105,13 @@
 // PITCH轴绝对角度限制（陀螺仪角度）
 #define GIMBAL_PITCH_ABSOULATE_MAX_ANGLE  0.905398f  // PITCH绝对角度上限（弧度，）
 #define GIMBAL_PITCH_ABSOULATE_MIN_ANGLE -0.285398f  // PITCH绝对角度下限（弧度，）
-/* ==================== PITCH 行程限位（全模式，最终电流硬保护） ====================
- * 三层保护，任何一层单独失效都不会把俯仰推出限位：
- *   1) 设定值钳位：目标/设定值永远落在 [MIN+MARGIN, MAX-MARGIN]；
- *   2) 预测刹车：用 IMU pitch 角速度预测 LOOKAHEAD 之后的位置，提前切掉朝外电流；
- *   3) 最终电流硬保护：已到限位/软区时，朝外电流直接归零，仍在朝外运动则反向刹车。
- * PITCH_TRAVEL_DIR 必须实测：+1 表示“正电流使 IMU pitch 增大”，-1 相反。
- * 注意：如果方向标反，保护和自瞄都会朝反方向跑，第一次上电必须用调试器确认。 */
-#define PITCH_TRAVEL_ENABLE        1
+// PITCH 设定值行程限制和电流方向
 #define PITCH_TRAVEL_MAX_RAD       GIMBAL_PITCH_ABSOULATE_MAX_ANGLE   /* 抬头上限（IMU pitch） */
 #define PITCH_TRAVEL_MIN_RAD       GIMBAL_PITCH_ABSOULATE_MIN_ANGLE   /* 低头下限（IMU pitch） */
-#define PITCH_TRAVEL_SOFT_RAD      0.060f     /* 软区宽度，约 3.4°：从这里开始按距离削减朝外电流 */
-#define PITCH_TRAVEL_MARGIN_RAD    0.00f     /* 设定值最多走到限位内侧这么多，约 0.86° */
-#define PITCH_TRAVEL_LOOKAHEAD_S   0.020f     /* 20 ms 预测刹车，按当前角速度估计冲过头 */
-#define PITCH_TRAVEL_BRAKE_CURRENT 4000.0f    /* 冲出限位时的反向刹车电流，C620 满量程 16384 */
-#define PITCH_TRAVEL_WALL_KP       20000.0f   /* 虚拟墙刚度：电流 / rad */
-#define PITCH_TRAVEL_WALL_KD       2000.0f    /* 虚拟墙阻尼：电流 / (rad/s) */
-#define PITCH_TRAVEL_RATE_EPS      0.010f     /* 认为“仍在朝外运动”的角速度门限，rad/s */
+
+#define Pitch_High_Max           0.7f
+#define Pitch_Low_Min            -0.2f
+
 #define PITCH_TRAVEL_DIR           (-1)       /* 手柄上推是低头，故正电流对应 pitch 减小 */
 
 // ============================ YAW轴控制参数（普通模式） ============================
@@ -195,8 +185,7 @@
  *       -> Gimbal_Control_Cacl() 的 GIMBAL_GYRO 分支：pid_calc(&pid_gimbal_angle, ...)
  *   PITCH_SCREW_SPEED_PID_* / MAX_OUT / MAX_IOUT
  *       -> Gimbal_Pitch_Speed_Loop()：pid_calc(pid, ...)，传入 &pid_gimbal_screw_speed
- *   PITCH_SCREW_SPEED_LPF_ALPHA / KFF / ACCEL_RPM_S
- *       -> 同一个 Gimbal_Pitch_Speed_Loop()，只影响环内实现，不是 PID 参数 */
+ *   PITCH_SCREW_SPEED_LPF_ALPHA 用于转速反馈滤波。 */
 #define PITCH_RC_DEADBAND              20      /* 俯仰杆死区，相对满杆 660 计数 */
 #define PITCH_JOINT_RATE_PER_STICK     (0.5f / 660.0f) /* rad/s per count：满杆 0.5 rad/s */
 #define PITCH_RC_STICK_DIR             (-1.0f) /* 推杆向上（通道值增大）是低头，取负；方向反了就改成 +1.0f */
@@ -213,10 +202,7 @@
 #define PITCH_SCREW_SPEED_PID_KD       0.3f
 #define PITCH_SCREW_SPEED_MAX_OUT      8000.0f /* 电流限幅，C620 满量程 16384 */
 #define PITCH_SCREW_SPEED_MAX_IOUT     3000.0f
-#define PITCH_SCREW_SPEED_KFF          0.0f    /* 转速前馈，A/rpm；调参顺序：先 KFF=0 加 KP，再加 KFF */
 #define PITCH_SCREW_SPEED_LPF_ALPHA    1.0f   /* 转速反馈一阶低通，0~1，1=不滤波；越小越稳但越慢 */
-#define PITCH_SCREW_ACCEL_RPM_S        60000.0f/* 转速目标斜坡 rpm/s，防止阶跃激励丝杆和减速箱共振 */
-#define PITCH_FEEDBACK_TIMEOUT_MS      20U     /* 超过这个时间没收到 0x301 反馈就切断电流 */
 
 // ============================ PITCH轴控制参数（自瞄模式） ============================
 /* 调用点：
@@ -248,13 +234,6 @@
 #define PITCH_SCREW_SPEED_MAX_OUT_AC   8000.0f
 #define PITCH_SCREW_SPEED_MAX_IOUT_AC  3000.0f
 
-// LQR控制参数 - 自瞄（只被 lqr_ac 使用，而 lqr_ac 没有 lqr_cal 调用点，整组不生效）
-// #define PITCH_SPEED_KP_AC   28000              // 自瞄速度环比例系数
-// #define PITCH_SPEED_KI_AC   0                  // 自瞄速度环积分系数
-// #define PITCH_ANGLE_KP_AC   250000             // 自瞄角度环比例系数
-// #define PITCH_ANGLE_KI_AC   500                // 自瞄角度环积分系数
-// #define PITCH_CURRENT_KP_AC 0.3                // 自瞄电流环比例系数
-
 // ============================ YAW轴控制参数（自瞄模式） ============================
 /* 自瞄 yaw 的 PID 数据和普通模式完全一致（你实测这套数据不错），。。
  * 只是对象独立，后续自瞄要单独调时不会影响普通模式。 */
@@ -271,41 +250,10 @@
 #define YAW_SPEED_KD_AC       5.0f          // 5.0f
 #define YAW_SPEED_AC_MAX      2000.0f       // 2000.0f
 #define YAW_SPEED_I_AC_MAX    200.0f        // 200.0f
-#define YAW_AUTO_RATE_FF      0.0f                // 先不加前馈，保持和普通模式一致；以后可开 0.5~1.0
 
 // 自瞄电流控制
 #define YAW_CURRENT_KP_AC     0                // 自瞄电流环比例系数（未使用）
 #define YAW_CURRENT_AC_MAX    2000             // 自瞄电流环最大输出，与 CAN 限幅一致
-
-// ============================ PITCH轴串级PID参数（非自瞄） ============================
-// 角度环参数
-// #define PITCH_GYRO_ABSOLUTE_PID_KP       35.0f      // 陀螺仪角度环比例系数
-// #define PITCH_GYRO_ABSOLUTE_PID_KI        0.0f      // 陀螺仪角度环积分系数
-// #define PITCH_GYRO_ABSOLUTE_PID_KD        0.0f      // 陀螺仪角度环微分系数
-// #define PITCH_GYRO_ABSOLUTE_PID_MAX_OUT   300.0f    // 陀螺仪角度环最大输出
-// #define PITCH_GYRO_ABSOLUTE_PID_MAX_IOUT  2.1f      // 陀螺仪角度环积分限幅
-
-// 速度环参数（只被 pid_gimbal_speed 使用，该对象没有 pid_calc 调用点，不生效）
-// #define PITCH_ABSOLUTE_SPEED_PID_KP        3000.0f   // 绝对速度环比例系数
-// #define PITCH_ABSOLUTE_SPEED_PID_KI        0.0f     // 绝对速度环积分系数
-// #define PITCH_ABSOLUTE_SPEED_PID_KD        200.0f     // 绝对速度环微分系数
-// #define PITCH_ABSOLUTE_SPEED_PID_MAX_OUT   16000.0f // 绝对速度环最大输出
-// #define PITCH_ABSOLUTE_SPEED_PID_MAX_IOUT  10000.0f // 绝对速度环积分限幅
-
-// ============================ PITCH轴串级PID参数（自瞄）旧 ============================
-// 自瞄角度环参数
-// #define PITCH_GYRO_ABSOLUTE_PID_KP_AC        40.5f    // 自瞄陀螺仪角度环比例系数
-// #define PITCH_GYRO_ABSOLUTE_PID_KI_AC        0.0f     // 自瞄陀螺仪角度环积分系数
-// #define PITCH_GYRO_ABSOLUTE_PID_KD_AC        0.50f    // 自瞄陀螺仪角度环微分系数
-// #define PITCH_GYRO_ABSOLUTE_PID_MAX_OUT_AC   30.0f    // 自瞄陀螺仪角度环最大输出
-// #define PITCH_GYRO_ABSOLUTE_PID_MAX_IOUT_AC  2.1f     // 自瞄陀螺仪角度环积分限幅
-
-// 自瞄速度环参数
-// #define PITCH_ABSOLUTE_SPEED_PID_KP_AC        3500.0f  // 自瞄绝对速度环比例系数
-// #define PITCH_ABSOLUTE_SPEED_PID_KI_AC        0.0f     // 自瞄绝对速度环积分系数
-// #define PITCH_ABSOLUTE_SPEED_PID_KD_AC        30.0f    // 自瞄绝对速度环微分系数
-// #define PITCH_ABSOLUTE_SPEED_PID_MAX_OUT_AC   30000.0f // 自瞄绝对速度环最大输出
-// #define PITCH_ABSOLUTE_SPEED_PID_MAX_IOUT_AC  1000.0f  // 自瞄绝对速度环积分限幅
 
 // ============================ 数据结构定义 ============================
 
