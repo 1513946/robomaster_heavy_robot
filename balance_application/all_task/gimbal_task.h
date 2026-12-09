@@ -190,8 +190,8 @@
 #define PITCH_JOINT_RATE_PER_STICK     (0.5f / 660.0f) /* rad/s per count：满杆 0.5 rad/s */
 #define PITCH_RC_STICK_DIR             (-1.0f) /* 推杆向上（通道值增大）是低头，取负；方向反了就改成 +1.0f */
 #define PITCH_SETPOINT_LEAD_LIMIT_RAD  0.05f   /* 摇杆积分的设定值最多领先实际角度这么多，防止跑飞 */
-#define PITCH_ROTOR_RPM_LIMIT          9000.0f /* 转子目标转速上限，M3508 24V 空载约 9300 rpm */
-#define PITCH_JOINT_RATE_LIMIT_RAD     0.8f    /* 角速度目标限幅，rad/s */
+#define PITCH_ROTOR_RPM_LIMIT          8000.0f /* 转子目标转速上限，M3508 24V 空载约 9300 rpm */
+#define PITCH_JOINT_RATE_LIMIT_RAD     0.7f    /* 角速度目标限幅，rad/s */
 #define PITCH_JOINT_ANGLE_LOOP_KP      1.5f   /* 角度环 P，1/s：0.1 rad 误差 -> 1.0 rad/s */
 #define PITCH_JOINT_ANGLE_LOOP_KI      0.0f    /* 角度环 I，1/s^2 */
 #define PITCH_JOINT_ANGLE_LOOP_KD      0.4f    /* 角度环 D，s */
@@ -202,7 +202,7 @@
 #define PITCH_SCREW_SPEED_PID_KD       0.3f
 #define PITCH_SCREW_SPEED_MAX_OUT      8000.0f /* 电流限幅，C620 满量程 16384 */
 #define PITCH_SCREW_SPEED_MAX_IOUT     3000.0f
-#define PITCH_SCREW_SPEED_LPF_ALPHA    1.0f   /* 转速反馈一阶低通，0~1，1=不滤波；越小越稳但越慢 */
+#define PITCH_SCREW_SPEED_LPF_ALPHA    0.8f   /* 转速反馈一阶低通，0~1，1=不滤波；越小越稳但越慢 */
 
 // ============================ PITCH轴控制参数（自瞄模式） ============================
 /* 调用点：
@@ -220,17 +220,17 @@
  * 前两项是轨迹前馈：J*alpha_r + b*omega_r 的角速度部分直接加到角速度目标，
  * 力矩部分按 tau/Kt 换算成电流补在转速环输出上。
  * 自瞄角度环同样不积分，不会 windup。 */
-#define PITCH_AUTO_ANGLE_LOOP_KP       3.0f   /* 自瞄角度环 P，1/s */
-#define PITCH_AUTO_RATE_FF_GAIN        0.0f    /* 视觉角速度前馈增益，0 关闭 */
-#define PITCH_AUTO_RATE_LIMIT_RAD      0.2f    /* 自瞄角速度目标限幅，rad/s */
-#define PITCH_AUTO_ACCEL_FF_GAIN       0.0f    /* 视觉角加速度前馈增益，台架标定后再开 */
+#define PITCH_AUTO_ANGLE_LOOP_KP       1.1f   /* 自瞄角度环 P，1/s */
+#define PITCH_AUTO_RATE_FF_GAIN        0.1f    /* 视觉角速度前馈增益，0 关闭 */
+#define PITCH_AUTO_RATE_LIMIT_RAD      0.15f    /* 自瞄角速度目标限幅，rad/s */
+#define PITCH_AUTO_ACCEL_FF_GAIN       -0.1f    /* 视觉角加速度前馈增益，台架标定后再开 */
 #define PITCH_AUTO_INERTIA             0.000f  /* J，N*m*s^2/rad */
 #define PITCH_AUTO_VISCOUS             0.000f  /* b，N*m/(rad/s) */
 #define PITCH_MOTOR_TORQUE_CONSTANT    0.02f   /* M3508 转矩常数，N*m/A */
 #define PITCH_CURRENT_COUNT_PER_AMPERE 819.2f  /* C620 电流指令刻度：16384 对应 20 A */
-#define PITCH_SCREW_SPEED_PID_KP_AC    8.0f    /* 自瞄转速环 P，A/rpm */
+#define PITCH_SCREW_SPEED_PID_KP_AC    3.0f    /* 自瞄转速环 P，A/rpm */
 #define PITCH_SCREW_SPEED_PID_KI_AC    0.0f
-#define PITCH_SCREW_SPEED_PID_KD_AC    0.0f
+#define PITCH_SCREW_SPEED_PID_KD_AC    0.5f
 #define PITCH_SCREW_SPEED_MAX_OUT_AC   8000.0f
 #define PITCH_SCREW_SPEED_MAX_IOUT_AC  3000.0f
 
@@ -242,16 +242,16 @@
  *   YAW_SPEED_*_AC  -> 同一个分支：pid_calc(&pid_gimbal_speed_ac, ...)
  *   YAW_AUTO_*_FF_* -> 同一个分支的视觉前馈，参数在下面单独的块里 */
 // 自瞄角度控制
-#define YAW_ANGLE_KP_AC       25.0f        // 25.0f，与普通模式相同
+#define YAW_ANGLE_KP_AC       22.0f        // 25.0f，与普通模式相同
 #define YAW_ANGLE_KI_AC       0.0f         // 0.0f
-#define YAW_ANGLE_KD_AC       5.0f         // 5.0f
+#define YAW_ANGLE_KD_AC       8.0f         // 5.0f
 #define YAW_ANGLE_AC_MAX      6.0f         // 6.0f
 #define YAW_ANGLE_I_AC_MAX    0.5f         // 0.5f
 
 // 自瞄速度控制
-#define YAW_SPEED_KP_AC       150.0f        // 150.0f，与普通模式相同
+#define YAW_SPEED_KP_AC       80.0f        // 150.0f，与普通模式相同
 #define YAW_SPEED_KI_AC       0.0f          // 0.0f
-#define YAW_SPEED_KD_AC       5.0f          // 5.0f
+#define YAW_SPEED_KD_AC       6.5f          // 5.0f
 #define YAW_SPEED_AC_MAX      2000.0f       // 2000.0f
 #define YAW_SPEED_I_AC_MAX    200.0f        // 200.0f
 
@@ -265,8 +265,8 @@
  *   角速度前馈：有效目标用 pc_yaw_vel；丢目标改用摇杆/鼠标换出来的角速度；
  *   加速度前馈：tau = J*alpha + b*omega，按 tau/Kt 换成电流，视觉链路超时才当 0。
  * 下面四个物理量是占位值，台架标定后再改；增益为 0 表示不启用。 */
-#define YAW_AUTO_RATE_FF_GAIN          0.0f    // 视觉角速度前馈增益，0 关闭
-#define YAW_AUTO_ACCEL_FF_GAIN         0.0f    // 视觉角加速度前馈增益，标定后再开；方向反了填负数
+#define YAW_AUTO_RATE_FF_GAIN          0.5f    // 视觉角速度前馈增益，0 关闭
+#define YAW_AUTO_ACCEL_FF_GAIN         0.5f    // 视觉角加速度前馈增益，标定后再开；方向反了填负数
 #define YAW_AUTO_INERTIA               0.00f  // J，N*m*s^2/rad（待标定）
 #define YAW_AUTO_VISCOUS               0.00f  // b，N*m/(rad/s)（待标定）
 #define YAW_MOTOR_TORQUE_CONSTANT      0.02f   // 9025 转矩常数，N*m/A（待标定）
