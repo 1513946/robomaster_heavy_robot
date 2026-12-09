@@ -222,6 +222,7 @@
  * 自瞄角度环同样不积分，不会 windup。 */
 #define PITCH_AUTO_ANGLE_LOOP_KP       1.1f   /* 自瞄角度环 P，1/s */
 #define PITCH_AUTO_RATE_FF_GAIN        0.1f    /* 视觉角速度前馈增益，0 关闭 */
+#define PITCH_AUTO_RATE_FF_GAIN_ACC   0.0f    /* 视觉角速度前馈增益，丢目标时用摇杆/鼠标换出来的角速度 */
 #define PITCH_AUTO_RATE_LIMIT_RAD      0.15f    /* 自瞄角速度目标限幅，rad/s */
 #define PITCH_AUTO_ACCEL_FF_GAIN       -0.1f    /* 视觉角加速度前馈增益，台架标定后再开 */
 #define PITCH_AUTO_INERTIA             0.000f  /* J，N*m*s^2/rad */

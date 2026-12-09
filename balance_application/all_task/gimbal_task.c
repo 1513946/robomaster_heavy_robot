@@ -1142,7 +1142,8 @@ static void Gimbal_Control_Cacl(gimbal_control_t *hero_gimbal_control_cacl)
                 if (auto_target_active)
                 {
                     pitch_rate_target += (fp32)PITCH_AUTO_RATE_FF_GAIN
-                                       * hero_gimbal_control_cacl->hero_pc->pc_pitch_vel;
+                                       * hero_gimbal_control_cacl->hero_pc->pc_pitch_vel
+                                       +PITCH_AUTO_RATE_FF_GAIN_ACC * hero_gimbal_control_cacl->hero_pc->pc_pitch_acc;
                 }
                 else
                 {
