@@ -1131,7 +1131,7 @@ static void Gimbal_Control_Cacl(gimbal_control_t *hero_gimbal_control_cacl)
              * 轨迹前馈 J*alpha_r + b*omega_r 拆成两部分：
              *   角速度部分直接加到角速度目标（本来就知道该以多快转过去）；
              *   力矩部分按 tau/Kt 换成电流，补在转速环输出上。
-             * 视觉丢目标时遥控器接管，摇杆角速度当作前馈。 */
+             * 视觉丢目标时遥控器接管，摇杆角速度当作前馈。11 */
             {
                 fp32 pitch_rate_target=0;
 
