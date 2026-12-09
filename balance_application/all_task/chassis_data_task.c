@@ -73,6 +73,7 @@ static void mini_chassis_mode_set(gimbal_c_send_data_t *gimbal_send_data,gimbal_
 	
 	if(switch_is_up(mini_gimbal->gimbal_dt7_remote_control->rc.s[RIGHT])) //进入比赛模式
 	{
+		gimbal_send_data->chassis_mode=2;//不确定
 		gimbal_send_data->key_control=3;
 		
 		if(mini_gimbal->gimbal_dt7_remote_control->key.v&FORWARED)    //前
@@ -123,12 +124,25 @@ static void mini_chassis_mode_set(gimbal_c_send_data_t *gimbal_send_data,gimbal_
 	}
 	else //调试
 	{
+		gimbal_send_data->chassis_mode=2;
 		gimbal_send_data->key_control=0;
 		gimbal_send_data->x_rc_data=x_rc;
 	    gimbal_send_data->y_rc_data=y_rc;
 		if(switch_is_mid(mini_gimbal->gimbal_dt7_remote_control->rc.s[RIGHT]))
 		{
-			gimbal_send_data->chassis_mode=3;
+			if(switch_is_up(mini_gimbal->gimbal_dt7_remote_control->rc.s[LEFT]))
+			{
+				gimbal_send_data->chassis_mode=2;
+			}
+			else if (switch_is_mid(mini_gimbal->gimbal_dt7_remote_control->rc.s[LEFT]))
+			{
+				gimbal_send_data->chassis_mode=3;
+			}
+			else if(switch_is_down(mini_gimbal->gimbal_dt7_remote_control->rc.s[LEFT]))
+			{
+				gimbal_send_data->chassis_mode=0;
+			}
+			
 			if(mini_gimbal->gimbal_dt7_remote_control->rc.ch[4]>300)
 			{
 				gimbal_send_data->cap_mode=1;
@@ -153,7 +167,26 @@ static void mini_chassis_mode_set(gimbal_c_send_data_t *gimbal_send_data,gimbal_
 		else if(switch_is_down(mini_gimbal->gimbal_dt7_remote_control->rc.s[RIGHT]))
 		{
 			gimbal_send_data->chassis_mode=2;
+			if(switch_is_up(mini_gimbal->gimbal_dt7_remote_control->rc.s[LEFT]))
+			{
+				gimbal_send_data->chassis_mode=2;
+			}
+			else if (switch_is_mid(mini_gimbal->gimbal_dt7_remote_control->rc.s[LEFT]))
+			{
+				gimbal_send_data->chassis_mode=3;
+			}
+			else if(switch_is_down(mini_gimbal->gimbal_dt7_remote_control->rc.s[LEFT]))
+			{
+				gimbal_send_data->chassis_mode=0;
+			}
+			
 		}
 	}
 	
 }
+/*
+0 → CHASSIS_ZERO_FORCE，底盘无力，四轮电流指令清零。
+1 → CHASSIS_NO_MOVE，底盘不移动模式，前后、横移和转向速度目标置零。
+2 → CHASSIS_NO_FOLLOW_GIMBAL，底盘不跟随云台。
+3 → CHASSIS_FOLLOW_GIMBAL，底盘跟随云台。
+*/
