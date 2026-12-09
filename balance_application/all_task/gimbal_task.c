@@ -887,6 +887,8 @@ static void Gimbal_Mode_Set_Control(gimbal_control_t *hero_gimbal_mode_set_contr
     fp32 add_yaw_angle = 0.0f;    // YAW轴角度增量
     fp32 add_pitch_angle = 0.0f;   // PITCH轴角度增量
     fp32 pitch_joint_rate = 0.0f;  // PITCH 目标角速度，rad/s
+    fp32 yaw_target_auto_aim = 0.0f;      // YAW 自瞄目标角度，rad
+    fp32 pitch_target_auto_aim = 0.0f;    // PITCH 自?
 
     
 
@@ -952,29 +954,24 @@ static void Gimbal_Mode_Set_Control(gimbal_control_t *hero_gimbal_mode_set_contr
          * 这里只负责生成设定值：视觉目标 -> 滑移限速 -> 限位钳位。 */
         if(Gimbal_Auto_Target_Valid(hero_gimbal_mode_set_control->hero_pc))
         {
-            fp32 yaw_target;
-            fp32 pitch_target;
-            fp32 yaw_old;
-            fp32 pitch_old;
-            fp32 yaw_new_current_target=0;
-            fp32 pitch_new_current_target=0;;
+           
+            fp32 pitch_current_rad=0;
+            fp32 yaw_current_rad=0;
 
             auto_target_active = 1;
 
-            Gimbal_Auto_Control(&add_yaw_angle, &add_pitch_angle, hero_gimbal_mode_set_control);
-            yaw_target   = Gimbal_WrapPi(add_yaw_angle);       
-            pitch_target = Gimbal_Pitch_Clamp(add_pitch_angle);
+            Gimbal_Auto_Control(&yaw_target_auto_aim, &pitch_target_auto_aim, hero_gimbal_mode_set_control);
+            yaw_target_auto_aim   = Gimbal_WrapPi(yaw_target_auto_aim);       
+            pitch_target_auto_aim = Gimbal_Pitch_Clamp(pitch_target_auto_aim);
 
-            ///感觉这个地方右问题，先打个标记
-            yaw_old   = hero_gimbal_mode_set_control->yaw_gimbal_motor.absolute_angle_set;
-            pitch_old = hero_gimbal_mode_set_control->pitch_gimbal_motor.absolute_angle_set;
+            // yaw_target_auto_aim = Gimbal_Pitch_Clamp(yaw_target_auto_aim);
+            pitch_current_rad=hero_gimbal_mode_set_control->pitch_gimbal_motor.absolute_angle;
+            yaw_current_rad=hero_gimbal_mode_set_control->yaw_gimbal_motor.absolute_angle;
 
-            yaw_new_current_target = Gimbal_SlewLimitAngle(yaw_old, yaw_target, AUTO_YAW_SET_RATE * GIMBAL_DT);
-            pitch_new_current_target = Gimbal_SlewLimit(pitch_old, pitch_target, AUTO_PITCH_SET_RATE * GIMBAL_DT);
-            pitch_new_current_target = Gimbal_Pitch_Clamp(pitch_new_current_target);
+            
 
-            hero_gimbal_mode_set_control->yaw_gimbal_motor.absolute_angle_set   = yaw_new;
-            hero_gimbal_mode_set_control->pitch_gimbal_motor.absolute_angle_set = pitch_new_current_target;
+            hero_gimbal_mode_set_control->yaw_gimbal_motor.absolute_angle_set   = yaw_target_auto_aim;
+            hero_gimbal_mode_set_control->pitch_gimbal_motor.absolute_angle_set = pitch_target_auto_aim;
         }
         else
         {
