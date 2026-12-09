@@ -146,7 +146,8 @@ typedef enum
 typedef enum
 {
     TRIGGER_STOP = 0,  // 停止拨弹
-    TRIGGER_READY,     // 准备拨弹
+    TRIGGER_READY,     // 正向拨弹
+    TRIGGER_REVERSE,   // 退弹
 } trigger_mode_e;
 
 /*================================ 结构体定义 =================================*/

@@ -34,18 +34,9 @@
 #include "c_data_typedef.h"
 #include "cmsis_os.h"
 #include "ins_task.h"
-#define CH_COUNT 25 //最多发送数据通道
+#include <stddef.h>
 
-typedef struct 
-{
-    fp32 data[CH_COUNT]; //待发送通道数据
-    uint8_t tail[4];  //vofa识别帧尾
-}vofa_msg_justfloat;
-
-extern vofa_msg_justfloat gimbal_msg;
-/*将需要的数据赋值给data*/
-extern fp32 send_data_msg[CH_COUNT];
-/**********************/
-extern int debug_to_vofa(const fp32 *send_data_msg,uint16_t data_len);
+/* frame_size 是浮点数据与 4 字节帧尾的总长度。 */
+extern int debug_to_vofa(const fp32 *channels, uint8_t *tx_frame, size_t frame_size);
 extern void usart1_tx_dma_enable(uint8_t *data, uint16_t len);
 #endif
