@@ -465,11 +465,11 @@ static void Gimbal_Feedback_Updata(gimbal_control_t *hero_gimbal_feedback_updata
 	hero_gimbal_feedback_updata->yaw_gimbal_motor.absolute_gyro = 
         *(hero_gimbal_feedback_updata->gimbal_INS_gyro_point + INS_GYRO_Z_ADDRESS_OFFSET);
 
-    /* 把 yaw 关节绝对编码器送给 IMU 任务：6 轴的 yaw 没有绝对观测，
-       用编码器角速度当独立参考来在线修正陀螺零偏 */
-       //
-    INS_yaw_ecd_update(hero_gimbal_feedback_updata->yaw_gimbal_motor.gimbal_motor_measure->ecd,
-                       (HAL_GetTick() - yaw_ecd_update_tick) < 20);
+    // /* 把 yaw 关节绝对编码器送给 IMU 任务：6 轴的 yaw 没有绝对观测，
+    //    用编码器角速度当独立参考来在线修正陀螺零偏 */
+    //    //
+    // INS_yaw_ecd_update(hero_gimbal_feedback_updata->yaw_gimbal_motor.gimbal_motor_measure->ecd,
+    //                    (HAL_GetTick() - yaw_ecd_update_tick) < 20);
 }
 
 /* ==================== AUTO aim helpers ==================== */
@@ -888,6 +888,8 @@ static void Gimbal_Mode_Set_Control(gimbal_control_t *hero_gimbal_mode_set_contr
     fp32 add_pitch_angle = 0.0f;   // PITCH轴角度增量
     fp32 pitch_joint_rate = 0.0f;  // PITCH 目标角速度，rad/s
 
+    
+
     auto_target_active = 0;
     
     // 根据不同模式调用对应的控制函数
@@ -954,29 +956,29 @@ static void Gimbal_Mode_Set_Control(gimbal_control_t *hero_gimbal_mode_set_contr
             fp32 pitch_target;
             fp32 yaw_old;
             fp32 pitch_old;
-            fp32 yaw_new;
-            fp32 pitch_new;
+            fp32 yaw_new_current_target=0;
+            fp32 pitch_new_current_target=0;;
 
             auto_target_active = 1;
 
             Gimbal_Auto_Control(&add_yaw_angle, &add_pitch_angle, hero_gimbal_mode_set_control);
-            yaw_target   = Gimbal_WrapPi(add_yaw_angle);
-            /* 关键：不再因为目标超限就丢帧，而是钳到限位内侧；云台到限位就停 */
+            yaw_target   = Gimbal_WrapPi(add_yaw_angle);       
             pitch_target = Gimbal_Pitch_Clamp(add_pitch_angle);
 
+            ///感觉这个地方右问题，先打个标记
             yaw_old   = hero_gimbal_mode_set_control->yaw_gimbal_motor.absolute_angle_set;
             pitch_old = hero_gimbal_mode_set_control->pitch_gimbal_motor.absolute_angle_set;
 
-            yaw_new = Gimbal_SlewLimitAngle(yaw_old, yaw_target, AUTO_YAW_SET_RATE * GIMBAL_DT);
-            pitch_new = Gimbal_SlewLimit(pitch_old, pitch_target, AUTO_PITCH_SET_RATE * GIMBAL_DT);
-            pitch_new = Gimbal_Pitch_Clamp(pitch_new);
+            yaw_new_current_target = Gimbal_SlewLimitAngle(yaw_old, yaw_target, AUTO_YAW_SET_RATE * GIMBAL_DT);
+            pitch_new_current_target = Gimbal_SlewLimit(pitch_old, pitch_target, AUTO_PITCH_SET_RATE * GIMBAL_DT);
+            pitch_new_current_target = Gimbal_Pitch_Clamp(pitch_new_current_target);
 
             hero_gimbal_mode_set_control->yaw_gimbal_motor.absolute_angle_set   = yaw_new;
-            hero_gimbal_mode_set_control->pitch_gimbal_motor.absolute_angle_set = pitch_new;
+            hero_gimbal_mode_set_control->pitch_gimbal_motor.absolute_angle_set = pitch_new_current_target;
         }
         else
         {
-            /* 视觉丢目标：遥控器接管。yaw 用摇杆/鼠标积分设定值；
+            /* 视觉丢目标：遥控器接管。yaw 用摇杆/鼠标积分设定值；1111
              * pitch 和普通模式一样，用摇杆角速度积分目标角度，
              * 重新捕获目标时从当前位置继续，设定值不会跳变。 */
             Gimbal_Absolute_Angle_Control(&add_yaw_angle, &add_pitch_angle, hero_gimbal_mode_set_control);
