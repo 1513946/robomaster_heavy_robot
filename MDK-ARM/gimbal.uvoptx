@@ -198,12 +198,12 @@
         <Ww>
           <count>9</count>
           <WinNumber>1</WinNumber>
-          <ItemText>yaw_auto_from_vision_w</ItemText>
+          <ItemText>yaw_auto_from_vision_w_</ItemText>
         </Ww>
         <Ww>
           <count>10</count>
           <WinNumber>1</WinNumber>
-          <ItemText>yaw_auto_from_vision_acc</ItemText>
+          <ItemText>yaw_auto_from_vision_acc_</ItemText>
         </Ww>
       </WatchWindow1>
       <WatchWindow2>

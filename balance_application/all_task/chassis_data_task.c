@@ -142,7 +142,7 @@ static void mini_chassis_mode_set(gimbal_c_send_data_t *gimbal_send_data,gimbal_
 		{
 			if(switch_is_up(mini_gimbal->gimbal_dt7_remote_control->rc.s[LEFT]))
 			{
-				gimbal_send_data->chassis_mode=2;
+				// gimbal_send_data->chassis_mode=2;
 			}
 			else if (switch_is_mid(mini_gimbal->gimbal_dt7_remote_control->rc.s[LEFT]))
 			{
@@ -176,7 +176,7 @@ static void mini_chassis_mode_set(gimbal_c_send_data_t *gimbal_send_data,gimbal_
 		}
 		else if(switch_is_down(mini_gimbal->gimbal_dt7_remote_control->rc.s[RIGHT]))
 		{
-			gimbal_send_data->chassis_mode=1;
+			//imbal_send_data->chassis_mode=1;
 			if(switch_is_up(mini_gimbal->gimbal_dt7_remote_control->rc.s[LEFT]))
 			{
 				gimbal_send_data->chassis_mode=0;
