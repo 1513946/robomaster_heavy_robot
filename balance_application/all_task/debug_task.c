@@ -62,9 +62,9 @@ void Crg_test_Task(void const *argument)
             pitch_speed_scale,                                                     /* 丝杆换算系数，(rad/s)/rpm */
             pitch_rate,                                                            /* Pitch IMU 角速度，°/s */
             // get_pitch_speed_filt() * RAD_TO_DEG,                                    /* 电机转速折算的 Pitch 角速度，°/s */
-             get_INS_angle_point()[INS_YAW_ADDRESS_OFFSET] ,         /* Yaw 角度，° */
+            get_INS_angle_point()[INS_YAW_ADDRESS_OFFSET]* RAD_TO_DEG ,         /* Yaw 角度，° */
             get_gimbal_control_point()->yaw_gimbal_motor.absolute_angle_set * RAD_TO_DEG,   /* Yaw 角度目标，° */
-            get_INS_angle_point()[INS_PITCH_ADDRESS_OFFSET] ,       /* Pitch 角度，° */
+            get_INS_angle_point()[INS_PITCH_ADDRESS_OFFSET]* RAD_TO_DEG ,       /* Pitch 角度，° */
             get_gimbal_control_point()->pitch_gimbal_motor.absolute_angle_set * RAD_TO_DEG, /* Pitch 角度目标，° */
            
             //(fp32)gimbal_send_chassis_data.top_mode,                                /* 小陀螺模式 */

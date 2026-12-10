@@ -179,7 +179,7 @@ static void mini_chassis_mode_set(gimbal_c_send_data_t *gimbal_send_data,gimbal_
 			gimbal_send_data->chassis_mode=1;
 			if(switch_is_up(mini_gimbal->gimbal_dt7_remote_control->rc.s[LEFT]))
 			{
-				
+				gimbal_send_data->chassis_mode=0;
 			}
 			else if (switch_is_mid(mini_gimbal->gimbal_dt7_remote_control->rc.s[LEFT]))
 			{

@@ -75,6 +75,8 @@ volatile uint32_t pitch_feedback_tick = 0;   // 0x301 ÊÕµ½Ê±¿Ì£¬can_user.c ÖÐ¸üÐ
 volatile uint8_t  pitch_feedback_seen = 0U;  // ÊÇ·ñÒÑ¾­ÊÕµ½¹ýÖÁÉÙÒ»Ö¡ 0x301 ·´À¡
 
 // È«¾Ö±äÁ¿¶¨Òå
+fp32 yaw_auto_from_vision_w_ = 1.0f;
+fp32 yaw_auto_from_vision_acc_ = 1.0f;
 extern gimbal_control_t mini_gimbal;  // ÔÆÌ¨¿ØÖÆ½á¹¹ÌåÊµÀý
 extern hero_shoot_t hero_shoot;  // Éä»÷ÈÎÎñÍâ²¿±äÁ¿
 uint8_t auto_mode_flag_qian = 0;  // ×Ô¶¯Ä£Ê½Ç°Ò»¸ö±êÖ¾
@@ -161,8 +163,9 @@ static void Gimbal_Init(gimbal_control_t *hero_gimbal_init)
     // pid_init(&hero_gimbal_init->yaw_gimbal_motor.pid_gimbal_speed_relative, PID_POSITION, yaw_speed_relative, YAW_SPEED_MAX_RELATIVE, YAW_SPEED_I_MAX_RELATIVE);
     
     // ³õÊ¼»¯YAWÖáÍÓÂÝÒÇPID¿ØÖÆÆ÷
-	fp32 yaw_speed[3] = {YAW_SPEED_KP, YAW_SPEED_KI, YAW_SPEED_KD};
     fp32 yaw_angle[3] = {YAW_ANGLE_KP, YAW_ANGLE_KI, YAW_ANGLE_KD};
+	fp32 yaw_speed[3] = {YAW_SPEED_KP, YAW_SPEED_KI, YAW_SPEED_KD};
+  
 	pid_init(&hero_gimbal_init->yaw_gimbal_motor.pid_gimbal_angle, PID_POSITION, yaw_angle, YAW_ANGLE_MAX, YAW_ANGLE_I_MAX);
 	pid_init(&hero_gimbal_init->yaw_gimbal_motor.pid_gimbal_speed, PID_POSITION, yaw_speed, YAW_SPEED_MAX, YAW_SPEED_I_MAX);
     
@@ -934,7 +937,7 @@ static void Gimbal_Mode_Set_Control(gimbal_control_t *hero_gimbal_mode_set_contr
          * ½Ç¶È»·Ö»¸ºÔð¸ú×ÙÕâ¸öÉè¶¨Öµ£¬×îÖÕµçÁ÷ÓÉË¿¸Ë×ªËÙ»·Ëã¡£ */
         pitch_joint_rate = Gimbal_Pitch_Remote_JointRate(hero_gimbal_mode_set_control);
         hero_gimbal_mode_set_control->pitch_gimbal_motor.absolute_angle_set += pitch_joint_rate * GIMBAL_DT;
-        Gimbal_Pitch_Limit_Setpoint_Lead(hero_gimbal_mode_set_control);
+        //Gimbal_Pitch_Limit_Setpoint_Lead(hero_gimbal_mode_set_control);
         
         
         // YAWÖá½Ç¶ÈÏÞ·ù [-¦Ð, ¦Ð]
@@ -983,7 +986,7 @@ static void Gimbal_Mode_Set_Control(gimbal_control_t *hero_gimbal_mode_set_contr
 
             pitch_joint_rate = Gimbal_Pitch_Remote_JointRate(hero_gimbal_mode_set_control);
             hero_gimbal_mode_set_control->pitch_gimbal_motor.absolute_angle_set += pitch_joint_rate * GIMBAL_DT;
-            Gimbal_Pitch_Limit_Setpoint_Lead(hero_gimbal_mode_set_control);
+            //Gimbal_Pitch_Limit_Setpoint_Lead(hero_gimbal_mode_set_control);
         }
 
         hero_gimbal_mode_set_control->yaw_gimbal_motor.absolute_angle_set =
@@ -1106,11 +1109,13 @@ static void Gimbal_Control_Cacl(gimbal_control_t *hero_gimbal_control_cacl)
 
             if (auto_target_active)
             {
-                yaw_rate += (fp32)YAW_AUTO_RATE_FF_GAIN * hero_gimbal_control_cacl->hero_pc->pc_yaw_vel;
+                yaw_rate += (fp32)yaw_auto_from_vision_w_ * hero_gimbal_control_cacl->hero_pc->pc_yaw_vel
+                +yaw_auto_from_vision_acc_* hero_gimbal_control_cacl->hero_pc->pc_pitch_acc;
             }
             else
             {
-                yaw_rate += Gimbal_Yaw_Remote_AngleRate(hero_gimbal_control_cacl);
+               
+                
             }
 
             hero_gimbal_control_cacl->yaw_gimbal_motor.absolute_gyro_set = yaw_rate;
@@ -1147,17 +1152,14 @@ static void Gimbal_Control_Cacl(gimbal_control_t *hero_gimbal_control_cacl)
                 }
                 else
                 {
-                    pitch_rate_target += Gimbal_Pitch_Remote_JointRate(hero_gimbal_control_cacl);
+                    //     if((hero_gimbal_control_cacl->yaw_gimbal_motor.absolute_angle_set<=Pitch_High_Max)||(hero_gimbal_control_cacl->yaw_gimbal_motor.absolute_angle_set<=Pitch_Low_Min) )
+                    // {
+                    //     pitch_rate_target += Gimbal_Yaw_Remote_AngleRate(hero_gimbal_control_cacl);
+                    // }
+                        // pitch_rate_target += Gimbal_Pitch_Remote_JointRate(hero_gimbal_control_cacl);
                 }
 
-                // if (pitch_rate_target > (fp32)PITCH_AUTO_RATE_LIMIT_RAD)
-                // {
-                //     pitch_rate_target = (fp32)PITCH_AUTO_RATE_LIMIT_RAD;
-                // }
-                // else if (pitch_rate_target < -(fp32)PITCH_AUTO_RATE_LIMIT_RAD)
-                // {
-                //     pitch_rate_target = -(fp32)PITCH_AUTO_RATE_LIMIT_RAD;
-                // }
+              
 
                 hero_gimbal_control_cacl->pitch_gimbal_motor.give_current =
                     Gimbal_Pitch_Speed_Loop(hero_gimbal_control_cacl,

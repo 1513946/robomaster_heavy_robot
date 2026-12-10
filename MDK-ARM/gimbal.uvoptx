@@ -168,37 +168,42 @@
         <Ww>
           <count>3</count>
           <WinNumber>1</WinNumber>
-          <ItemText>filter_a</ItemText>
+          <ItemText>mini_gimbal.yaw_gimbal_motor.pid_gimbal_angle_ac</ItemText>
         </Ww>
         <Ww>
           <count>4</count>
           <WinNumber>1</WinNumber>
-          <ItemText>pitch_scale_last</ItemText>
+          <ItemText>mini_gimbal.yaw_gimbal_motor.pid_gimbal_speed_ac</ItemText>
         </Ww>
         <Ww>
           <count>5</count>
           <WinNumber>1</WinNumber>
-          <ItemText>pitch_geom_err_cnt,0x0A</ItemText>
+          <ItemText>mini_gimbal.pitch_gimbal_motor.pid_gimbal_angle_ac</ItemText>
         </Ww>
         <Ww>
           <count>6</count>
           <WinNumber>1</WinNumber>
-          <ItemText>mini_gimbal</ItemText>
+          <ItemText>mini_gimbal.pitch_gimbal_motor.pid_gimbal_screw_speed_ac</ItemText>
         </Ww>
         <Ww>
           <count>7</count>
           <WinNumber>1</WinNumber>
-          <ItemText>pitch_geom_err_cnt</ItemText>
+          <ItemText>Pitch_High_Max_tem</ItemText>
         </Ww>
         <Ww>
           <count>8</count>
           <WinNumber>1</WinNumber>
-          <ItemText>err_num_scale</ItemText>
+          <ItemText>Pitch_Low_Min_tem</ItemText>
         </Ww>
         <Ww>
           <count>9</count>
           <WinNumber>1</WinNumber>
-          <ItemText>joint_angle</ItemText>
+          <ItemText>yaw_auto_from_vision_w</ItemText>
+        </Ww>
+        <Ww>
+          <count>10</count>
+          <WinNumber>1</WinNumber>
+          <ItemText>yaw_auto_from_vision_acc</ItemText>
         </Ww>
       </WatchWindow1>
       <WatchWindow2>

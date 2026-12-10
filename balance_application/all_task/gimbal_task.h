@@ -110,7 +110,7 @@
 #define PITCH_TRAVEL_MIN_RAD       GIMBAL_PITCH_ABSOULATE_MIN_ANGLE   /* 低头下限（IMU pitch） */
 
 #define Pitch_High_Max           0.7f         //pitch的最大角度
-#define Pitch_Low_Min            -0.2f        //pitch的最小角度rad
+#define Pitch_Low_Min            -0.15f        //pitch的最小角度rad
 
 #define PITCH_TRAVEL_DIR           (-1)       /* 手柄上推是低头，故正电流对应 pitch 减小 */
 
@@ -135,16 +135,16 @@
 
 // ============================ YAW轴控制参数（陀螺仪模式） ============================
 // 陀螺仪角度控制（绝对角度）
-#define YAW_ANGLE_KP       25.0f               // 角度环比例系数
+#define YAW_ANGLE_KP       15.0f               // 角度环比例系数
 #define YAW_ANGLE_KI       0.0f                // 角度环积分系数
-#define YAW_ANGLE_KD       5.0f                // 角度环微分系数
-#define YAW_ANGLE_MAX      6.0f                // 角度环最大输出
+#define YAW_ANGLE_KD       1.0f                // 角度环微分系数
+#define YAW_ANGLE_MAX      10.0f                // 角度环最大输出
 #define YAW_ANGLE_I_MAX    0.5f                // 角度环积分限幅
 
 // 陀螺仪速度控制（角速度）
-#define YAW_SPEED_KP       150.0f             // 速度环比例系数
+#define YAW_SPEED_KP       1000.0f             // 速度环比例系数
 #define YAW_SPEED_KI       0.0f                // 速度环积分系数
-#define YAW_SPEED_KD       5.0f              // 速度环微分系数
+#define YAW_SPEED_KD       0.0f              // 速度环微分系数
 #define YAW_SPEED_MAX      2000.0f            // 速度环最大输出
 #define YAW_SPEED_I_MAX    200.0f              // 速度环积分限幅
 
@@ -187,14 +187,14 @@
  *       -> Gimbal_Pitch_Speed_Loop()：pid_calc(pid, ...)，传入 &pid_gimbal_screw_speed
  *   PITCH_SCREW_SPEED_LPF_ALPHA 用于转速反馈滤波。 */
 #define PITCH_RC_DEADBAND              20      /* 俯仰杆死区，相对满杆 660 计数 */
-#define PITCH_JOINT_RATE_PER_STICK     (0.5f / 660.0f) /* rad/s per count：满杆 0.5 rad/s */
+#define PITCH_JOINT_RATE_PER_STICK     (1.0f / 660.0f) /* rad/s per count：满杆 0.5 rad/s */
 #define PITCH_RC_STICK_DIR             (-1.0f) /* 推杆向上（通道值增大）是低头，取负；方向反了就改成 +1.0f */
 #define PITCH_SETPOINT_LEAD_LIMIT_RAD  0.05f   /* 摇杆积分的设定值最多领先实际角度这么多，防止跑飞 */
 #define PITCH_ROTOR_RPM_LIMIT          8000.0f /* 转子目标转速上限，M3508 24V 空载约 9300 rpm */
 #define PITCH_JOINT_RATE_LIMIT_RAD     0.7f    /* 角速度目标限幅，rad/s */
 #define PITCH_JOINT_ANGLE_LOOP_KP      1.5f   /* 角度环 P，1/s：0.1 rad 误差 -> 1.0 rad/s */
 #define PITCH_JOINT_ANGLE_LOOP_KI      0.0f    /* 角度环 I，1/s^2 */
-#define PITCH_JOINT_ANGLE_LOOP_KD      0.4f    /* 角度环 D，s */
+#define PITCH_JOINT_ANGLE_LOOP_KD      1.0f    /* 角度环 D，s */
 #define PITCH_JOINT_ANGLE_LOOP_MAX_IOUT 0.2f   /* 角度环积分限幅，rad/s */
 
 #define PITCH_SCREW_SPEED_PID_KP       1.5f    /* 转速环 P，A/rpm（电机坐标系） */
@@ -220,18 +220,18 @@
  * 前两项是轨迹前馈：J*alpha_r + b*omega_r 的角速度部分直接加到角速度目标，
  * 力矩部分按 tau/Kt 换算成电流补在转速环输出上。
  * 自瞄角度环同样不积分，不会 windup。 */
-#define PITCH_AUTO_ANGLE_LOOP_KP       1.1f   /* 自瞄角度环 P，1/s */
-#define PITCH_AUTO_RATE_FF_GAIN        0.1f    /* 视觉角速度前馈增益，0 关闭 */
+#define PITCH_AUTO_ANGLE_LOOP_KP       1.0f   /* 自瞄角度环 P，1/s */
+#define PITCH_AUTO_RATE_FF_GAIN        0.0f    /* 视觉角速度前馈增益，0 关闭 */
 #define PITCH_AUTO_RATE_FF_GAIN_ACC   0.0f    /* 视觉角速度前馈增益，丢目标时用摇杆/鼠标换出来的角速度 */
-#define PITCH_AUTO_RATE_LIMIT_RAD      0.15f    /* 自瞄角速度目标限幅，rad/s */
-#define PITCH_AUTO_ACCEL_FF_GAIN       -0.1f    /* 视觉角加速度前馈增益，台架标定后再开 */
+#define PITCH_AUTO_RATE_LIMIT_RAD      2.0f    /* 自瞄角速度目标限幅，rad/s */
+#define PITCH_AUTO_ACCEL_FF_GAIN       -0.0f    /* 视觉角加速度前馈增益，台架标定后再开 */
 #define PITCH_AUTO_INERTIA             0.000f  /* J，N*m*s^2/rad */
 #define PITCH_AUTO_VISCOUS             0.000f  /* b，N*m/(rad/s) */
 #define PITCH_MOTOR_TORQUE_CONSTANT    0.02f   /* M3508 转矩常数，N*m/A */
 #define PITCH_CURRENT_COUNT_PER_AMPERE 819.2f  /* C620 电流指令刻度：16384 对应 20 A */
 #define PITCH_SCREW_SPEED_PID_KP_AC    3.0f    /* 自瞄转速环 P，A/rpm */
 #define PITCH_SCREW_SPEED_PID_KI_AC    0.0f
-#define PITCH_SCREW_SPEED_PID_KD_AC    0.5f
+#define PITCH_SCREW_SPEED_PID_KD_AC    0.0f
 #define PITCH_SCREW_SPEED_MAX_OUT_AC   8000.0f
 #define PITCH_SCREW_SPEED_MAX_IOUT_AC  3000.0f
 
@@ -243,16 +243,16 @@
  *   YAW_SPEED_*_AC  -> 同一个分支：pid_calc(&pid_gimbal_speed_ac, ...)
  *   YAW_AUTO_*_FF_* -> 同一个分支的视觉前馈，参数在下面单独的块里 */
 // 自瞄角度控制
-#define YAW_ANGLE_KP_AC       22.0f        // 25.0f，与普通模式相同
+#define YAW_ANGLE_KP_AC       15.0f        // 25.0f，与普通模式相同
 #define YAW_ANGLE_KI_AC       0.0f         // 0.0f
-#define YAW_ANGLE_KD_AC       8.0f         // 5.0f
-#define YAW_ANGLE_AC_MAX      6.0f         // 6.0f
+#define YAW_ANGLE_KD_AC       0.0f         // 5.0f
+#define YAW_ANGLE_AC_MAX      10.0f         // 6.0f
 #define YAW_ANGLE_I_AC_MAX    0.5f         // 0.5f
 
 // 自瞄速度控制
 #define YAW_SPEED_KP_AC       80.0f        // 150.0f，与普通模式相同
 #define YAW_SPEED_KI_AC       0.0f          // 0.0f
-#define YAW_SPEED_KD_AC       6.5f          // 5.0f
+#define YAW_SPEED_KD_AC       0.0f          // 5.0f
 #define YAW_SPEED_AC_MAX      2000.0f       // 2000.0f
 #define YAW_SPEED_I_AC_MAX    200.0f        // 200.0f
 
@@ -272,6 +272,9 @@
 #define YAW_AUTO_VISCOUS               0.00f  // b，N*m/(rad/s)（待标定）
 #define YAW_MOTOR_TORQUE_CONSTANT      0.02f   // 9025 转矩常数，N*m/A（待标定）
 #define YAW_CURRENT_COUNT_PER_AMPERE   819.2f  // 电流指令刻度，每安培多少码值（待标定）
+
+extern fp32 yaw_auto_from_vision_w_;
+extern fp32 yaw_auto_from_vision_acc_;
 
 // ============================ 数据结构定义 ============================
 
