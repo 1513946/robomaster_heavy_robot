@@ -25,6 +25,7 @@ gimbal_control_t mini_gimbal;
 
 int cnt_shoot = 0;
 float tem_shoot_current=0.0f;
+int feedforward_current=300;
 
 /**
   * @brief 射击系统任务
@@ -48,10 +49,11 @@ void Shoot_Task(void const * argument)
         Shoot_Cacl_Loop(&hero_shoot);
          
         // 注释掉的实际CAN通信代码
-       CAN_cmd_shoot(hero_shoot.shoot_motor_1.give_current,hero_shoot.shoot_motor_2.give_current,hero_shoot.shoot_motor_3.give_current);
+       
+       CAN_cmd_shoot_two_fire(hero_shoot.shoot_motor_right.give_current,hero_shoot.shoot_motor_left.give_current);
        //tem_shoot_current = hero_shoot.trigger_motor.give_current=1000.0f;
        abs_limit(&hero_shoot.trigger_motor.give_current, 10000.0f);
-		CAN_cmd_trigger(hero_shoot.trigger_motor.give_current, mini_gimbal.yaw_gimbal_motor.gimbal_motor_measure->ecd);
+	    CAN_cmd_trigger(hero_shoot.trigger_motor.give_current, mini_gimbal.yaw_gimbal_motor.gimbal_motor_measure->ecd);
 
         
        cnt_shoot++;
@@ -68,9 +70,9 @@ static void Shoot_Init(hero_shoot_t *shoot_init)
     // 获取遥控器数据指针
     shoot_init->shoot_dt7_remote_control = get_dt7_remote_control_point();
     // 获取射击电机测量数据指针
-    shoot_init->shoot_motor_1.shoot_motor_measure = get_motor_gimbal_fire_right_measure_point();
-    shoot_init->shoot_motor_2.shoot_motor_measure = get_motor_gimbal_fire_left_measure_point();
-    shoot_init->shoot_motor_3.shoot_motor_measure = get_motor_gimbal_fire_down_measure_point();
+    shoot_init->shoot_motor_right.shoot_motor_measure = get_motor_gimbal_fire_right_measure_point();
+    shoot_init->shoot_motor_left.shoot_motor_measure = get_motor_gimbal_fire_left_measure_point();
+    //shoot_init->shoot_motor_3.shoot_motor_measure = get_motor_gimbal_fire_down_measure_point();
     // 获取拨弹电机测量数据指针
     shoot_init->trigger_motor.trigger_motor_measure = get_motor_gimbal_trigger_measure_point();
     // 获取云台控制指针
@@ -97,14 +99,14 @@ static void Shoot_Init(hero_shoot_t *shoot_init)
     // 摩擦轮电机PID初始化
     static const fp32 fire1_speed_pid[3] = {FIRE1_SPEED_PID_KP, FIRE1_SPEED_PID_KI, FIRE1_SPEED_PID_KD};
     static const fp32 fire2_speed_pid[3] = {FIRE2_SPEED_PID_KP, FIRE2_SPEED_PID_KI, FIRE2_SPEED_PID_KD};
-    static const fp32 fire3_speed_pid[3] = {FIRE3_SPEED_PID_KP, FIRE3_SPEED_PID_KI, FIRE3_SPEED_PID_KD};
+    //static const fp32 fire3_speed_pid[3] = {FIRE3_SPEED_PID_KP, FIRE3_SPEED_PID_KI, FIRE3_SPEED_PID_KD};
     
-    pid_init(&shoot_init->shoot_motor_1.pid_shoot_speed, PID_DELTA, fire1_speed_pid, 
-             FIRE_FIRE_PID_MAX_OUT, FIRE_FIRE_PID_MAX_IOUT);
-    pid_init(&shoot_init->shoot_motor_2.pid_shoot_speed, PID_DELTA, fire2_speed_pid, 
-             FIRE_FIRE_PID_MAX_OUT, FIRE_FIRE_PID_MAX_IOUT);
-    pid_init(&shoot_init->shoot_motor_3.pid_shoot_speed, PID_DELTA, fire3_speed_pid, 
-             FIRE_FIRE_PID_MAX_OUT, FIRE_FIRE_PID_MAX_IOUT);
+    pid_init_shoot(&shoot_init->shoot_motor_right.pid_shoot_speed, PID_DELTA, fire1_speed_pid, 
+             FIRE_FIRE_PID_MAX_OUT, FIRE_FIRE_PID_MAX_POUT);
+    pid_init_shoot(&shoot_init->shoot_motor_left.pid_shoot_speed, PID_DELTA, fire2_speed_pid, 
+             FIRE_FIRE_PID_MAX_OUT, FIRE_FIRE_PID_MAX_POUT);
+    // pid_init(&shoot_init->shoot_motor_3.pid_shoot_speed, PID_DELTA, fire3_speed_pid, 
+    //          FIRE_FIRE_PID_MAX_OUT, FIRE_FIRE_PID_MAX_IOUT);
 		
 }
 
@@ -191,12 +193,12 @@ static void Shoot_Feedback_Updata(hero_shoot_t *shoot_feedback_updata)
         shoot_feedback_updata->trigger_motor.trigger_motor_measure->speed_rpm * MOTOR_RPM_TO_SPEED;
     
     // 摩擦轮电机速度反馈
-    shoot_feedback_updata->shoot_motor_1.feedback_speed = 
-        shoot_feedback_updata->shoot_motor_1.shoot_motor_measure->speed_rpm;
-    shoot_feedback_updata->shoot_motor_2.feedback_speed = 
-        shoot_feedback_updata->shoot_motor_2.shoot_motor_measure->speed_rpm;
-    shoot_feedback_updata->shoot_motor_3.feedback_speed = 
-        shoot_feedback_updata->shoot_motor_3.shoot_motor_measure->speed_rpm;
+    shoot_feedback_updata->shoot_motor_right.feedback_speed = 
+        shoot_feedback_updata->shoot_motor_right.shoot_motor_measure->speed_rpm;
+    shoot_feedback_updata->shoot_motor_left.feedback_speed = 
+        shoot_feedback_updata->shoot_motor_left.shoot_motor_measure->speed_rpm;
+    // shoot_feedback_updata->shoot_motor_3.feedback_speed = 
+    //     shoot_feedback_updata->shoot_motor_3.shoot_motor_measure->speed_rpm;
     
     // 鼠标按键状态
     shoot_feedback_updata->last_press_r = shoot_feedback_updata->last_press_l;
@@ -231,9 +233,9 @@ static void Shoot_Control_Set(hero_shoot_t *shoot_control_set)
     if(shoot_control_set->shoot_mode == SHOOT_STOP)
     {
         // 摩擦轮速度设为0
-        shoot_control_set->shoot_motor_1.speed_set = 0;
-        shoot_control_set->shoot_motor_2.speed_set = 0;
-        shoot_control_set->shoot_motor_3.speed_set = 0;
+        shoot_control_set->shoot_motor_right.speed_set = 0;
+        shoot_control_set->shoot_motor_left.speed_set = 0;
+        // shoot_control_set->shoot_motor_3.speed_set = 0;
         
         // 拨弹电机速度控制
         shoot_control_set->trigger_motor.give_current = 
@@ -265,18 +267,18 @@ static void Shoot_Control_Set(hero_shoot_t *shoot_control_set)
     }
     
     // 摩擦轮电机PID控制
-    shoot_control_set->shoot_motor_1.give_current = 
-        pid_calc(&shoot_control_set->shoot_motor_1.pid_shoot_speed,
-                shoot_control_set->shoot_motor_1.feedback_speed,
-                shoot_control_set->shoot_motor_1.speed_set);
-    shoot_control_set->shoot_motor_2.give_current = 
-        pid_calc(&shoot_control_set->shoot_motor_2.pid_shoot_speed,
-                shoot_control_set->shoot_motor_2.feedback_speed,
-                shoot_control_set->shoot_motor_2.speed_set);
-    shoot_control_set->shoot_motor_3.give_current = 
-        pid_calc(&shoot_control_set->shoot_motor_3.pid_shoot_speed,
-                shoot_control_set->shoot_motor_3.feedback_speed,
-                shoot_control_set->shoot_motor_3.speed_set);
+    shoot_control_set->shoot_motor_right.give_current = 
+        pid_calc(&shoot_control_set->shoot_motor_right.pid_shoot_speed,
+                shoot_control_set->shoot_motor_right.feedback_speed,
+                shoot_control_set->shoot_motor_right.speed_set)+feedforward_current;
+    shoot_control_set->shoot_motor_left.give_current = 
+        pid_calc(&shoot_control_set->shoot_motor_left.pid_shoot_speed,
+                shoot_control_set->shoot_motor_left.feedback_speed,
+                shoot_control_set->shoot_motor_left.speed_set)-feedforward_current;
+    // shoot_control_set->shoot_motor_3.give_current = 
+    //     pid_calc(&shoot_control_set->shoot_motor_3.pid_shoot_speed,
+    //             shoot_control_set->shoot_motor_3.feedback_speed,
+    //             shoot_control_set->shoot_motor_3.speed_set);
 }
 
 /**
@@ -286,6 +288,11 @@ static void Shoot_Control_Set(hero_shoot_t *shoot_control_set)
 static void Shoot_Cacl_Loop(hero_shoot_t *shoot_cacl)
 {
     // 预留的计算函数，可根据需要添加其他计算逻辑
+    if (shoot_cacl->trigger_motor.trigger_mode == TRIGGER_REVERSE)
+    {
+        shoot_cacl->shoot_motor_right.give_current=0;
+        shoot_cacl->shoot_motor_left.give_current=0;
+    }
 }
 
 /**
@@ -319,15 +326,15 @@ static void shoot_speed_set(hero_shoot_t *shoot_speed_set)
 {
     if (shoot_speed_set->trigger_motor.trigger_mode == TRIGGER_READY)
     {
-        shoot_speed_set->shoot_motor_1.speed_set = -5000;  // 右摩擦轮
-        shoot_speed_set->shoot_motor_2.speed_set = 5000;   // 左摩擦轮
-        shoot_speed_set->shoot_motor_3.speed_set = 4100;   // 下摩擦轮
+        shoot_speed_set->shoot_motor_right.speed_set = -5000;  // 右摩擦轮   负值顺时针
+        shoot_speed_set->shoot_motor_left.speed_set = 5000;   // 左摩擦轮   正值逆时针
+        // shoot_speed_set->shoot_motor_3.speed_set = 4100;   // 下摩擦轮
     }
     else
     {
-        shoot_speed_set->shoot_motor_1.speed_set = 0;
-        shoot_speed_set->shoot_motor_2.speed_set = 0;
-        shoot_speed_set->shoot_motor_3.speed_set = 0;
+        shoot_speed_set->shoot_motor_right.speed_set = 0;
+        shoot_speed_set->shoot_motor_left.speed_set = 0;
+        // shoot_speed_set->shoot_motor_3.speed_set = 0;
     }
 }
 
@@ -342,7 +349,7 @@ static void shoot_power_set(hero_shoot_t *shoot_speed_set)
 
     // 打弹和退弹使用原来的拨弹间隔。
     shoot_speed_set->trigger_motor.shoot_ban_hz =
-        shoot_speed_set->trigger_motor.trigger_mode == TRIGGER_READY ? 300 : 1000;
+        shoot_speed_set->trigger_motor.trigger_mode == TRIGGER_READY ? 500 : 1000;
 }
 
   float need_angle = 40.3f;

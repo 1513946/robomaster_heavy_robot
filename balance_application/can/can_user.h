@@ -120,7 +120,8 @@ typedef struct
 
 
 /*CAN_send*/
-extern void CAN_cmd_shoot(int16_t fric_left, int16_t fric_right,int16_t fric_down);             //fire
+extern void CAN_cmd_shoot(int16_t fric_left, int16_t fric_right,int16_t fric_down);             //fire老代码
+extern void CAN_cmd_shoot_two_fire(int16_t frie_right, int16_t frie_left);            //现在的代码
 extern void CAN_cmd_gimbal_yaw(int16_t yaw);                                  //yaw
 extern void CAN_motor_send_data_pitch(int16_t pitch);		                  //pitch
 extern void CAN_cmd_trigger(int16_t trigger,int16_t ecd);                                 //trigger

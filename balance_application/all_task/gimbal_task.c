@@ -75,8 +75,8 @@ volatile uint32_t pitch_feedback_tick = 0;   // 0x301 ÊÕµ½Ê±¿Ì£¬can_user.c ÖÐ¸üÐ
 volatile uint8_t  pitch_feedback_seen = 0U;  // ÊÇ·ñÒÑ¾­ÊÕµ½¹ýÖÁÉÙÒ»Ö¡ 0x301 ·´À¡
 
 // È«¾Ö±äÁ¿¶¨Òå
-fp32 yaw_auto_from_vision_w_ = 1.0f;
-fp32 yaw_auto_from_vision_acc_ = 1.0f;
+fp32 yaw_auto_from_vision_w_ = 0.0f;
+fp32 yaw_auto_from_vision_acc_ = 0.0f;
 extern gimbal_control_t mini_gimbal;  // ÔÆÌ¨¿ØÖÆ½á¹¹ÌåÊµÀý
 extern hero_shoot_t hero_shoot;  // Éä»÷ÈÎÎñÍâ²¿±äÁ¿
 uint8_t auto_mode_flag_qian = 0;  // ×Ô¶¯Ä£Ê½Ç°Ò»¸ö±êÖ¾
@@ -1076,8 +1076,7 @@ static void Gimbal_Control_Cacl(gimbal_control_t *hero_gimbal_control_cacl)
                                              hero_gimbal_control_cacl->pitch_gimbal_motor.absolute_angle,
                                              hero_gimbal_control_cacl->pitch_gimbal_motor.absolute_angle_set);
 
-                /* Ç°À¡£ºÒ¡¸Ë¸ø³öµÄ½ÇËÙ¶ÈÖ±½ÓµþÉÏÈ¥£¬½Ç¶È»·Ö»²¹Ê£ÓàÎó²î */
-                joint_rate_target += Gimbal_Pitch_Remote_JointRate(hero_gimbal_control_cacl);
+               
 
                 if (joint_rate_target > (fp32)PITCH_JOINT_RATE_LIMIT_RAD)
                 {

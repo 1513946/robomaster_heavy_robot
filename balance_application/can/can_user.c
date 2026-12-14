@@ -180,6 +180,25 @@ void CAN_cmd_shoot(int16_t frie_right, int16_t frie_left,int16_t fric_down)
     HAL_CAN_AddTxMessage(&gimbal_can, &gimbal_shoot_tx_msg, gimbal_shoot_can_send_data, &send_mail_box);
 }
 
+void CAN_cmd_shoot_two_fire(int16_t frie_right, int16_t frie_left)
+{
+    uint32_t send_mail_box;
+    gimbal_shoot_tx_msg.StdId = 0X200;
+    gimbal_shoot_tx_msg.IDE = CAN_ID_STD;
+    gimbal_shoot_tx_msg.RTR = CAN_RTR_DATA;
+    gimbal_shoot_tx_msg.DLC = 0x08;
+    gimbal_shoot_can_send_data[0] = frie_right >> 8;
+    gimbal_shoot_can_send_data[1] = frie_right;
+    gimbal_shoot_can_send_data[2] = frie_left >> 8;
+    gimbal_shoot_can_send_data[3] = frie_left;
+    gimbal_shoot_can_send_data[4] = 0 >> 8;
+    gimbal_shoot_can_send_data[5] = 0;  
+    gimbal_shoot_can_send_data[6] = 0 >> 8;
+    gimbal_shoot_can_send_data[7] = 0;
+
+    HAL_CAN_AddTxMessage(&gimbal_can, &gimbal_shoot_tx_msg, gimbal_shoot_can_send_data, &send_mail_box);
+}
+
 
 
 void CAN_cmd_gimbal_yaw(int16_t yaw)

@@ -619,7 +619,7 @@ static void imu_temp_control(fp32 temp)
     static uint8_t temp_constant_time = 0;
     if (first_temperate)
     {
-        pid_calc(&imu_temp_pid, temp, 45);
+        pid_calc(&imu_temp_pid, temp, 43);
         if (imu_temp_pid.out < 0.0f)
         {
             imu_temp_pid.out = 0.0f;

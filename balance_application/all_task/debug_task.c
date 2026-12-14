@@ -2,14 +2,16 @@
 #include "gimbal_task.h"
 #include "ins_task.h"
 #include "can_user.h"
+#include "shoot_task.h"
 #include "usb_task.h"
 #include "task.h"
 
-#define VOFA_PERIOD_MS 10U
+#define VOFA_PERIOD_MS 12U  /* 115200 波特率下，当前帧发送约需 9.7 ms，留出调度余量。 */
 #define RAD_TO_DEG 57.295779513f
 #define DEGREES_PER_SECOND_PER_RPM 6.0f
 
 extern gimbal_c_send_data_t gimbal_send_chassis_data;
+extern hero_shoot_t hero_shoot;
 
 /* 可在 Keil Watch 中检查发送成功与丢帧次数。 */
 volatile uint32_t vofa_send_ok = 0;
@@ -40,6 +42,8 @@ void Crg_test_Task(void const *argument)
         const fp32 yaw_rate = ins_gyro[INS_GYRO_Z_ADDRESS_OFFSET] * RAD_TO_DEG;
         const fp32 pitch_rate = ins_gyro[INS_GYRO_Y_ADDRESS_OFFSET] * RAD_TO_DEG;
         get_pitch_speed_loop_debug(&pitch_target_rpm, &pitch_speed_scale);
+        const motor_measure_t *shoot_left_motor = get_motor_gimbal_fire_left_measure_point();
+        const motor_measure_t *shoot_right_motor = get_motor_gimbal_fire_right_measure_point();
 
         /* 按实际采样间隔差分，首帧角加速度为 0。 */
         if (have_previous_sample && elapsed_ticks != 0U)
@@ -72,15 +76,21 @@ void Crg_test_Task(void const *argument)
             get_gimbal_control_point()->yaw_gimbal_motor.absolute_gyro_set * RAD_TO_DEG,    /* Yaw 角速度目标，°/s */
            
             (fp32)get_motor_gimbal_yaw_measure_point()->speed_rpm / DEGREES_PER_SECOND_PER_RPM, /* Yaw 电机转速，rpm */
-            get_crg_pc_point()->pc_yaw * RAD_TO_DEG,                                 /* 视觉 Yaw 角度，° */
-            get_crg_pc_point()->pc_pitch * RAD_TO_DEG,                               /* 视觉 Pitch 角度，° */
-            get_crg_pc_point()->pc_yaw_vel * RAD_TO_DEG,                             /* 视觉 Yaw 角速度，°/s */
-            get_crg_pc_point()->pc_pitch_vel * RAD_TO_DEG,                           /* 视觉 Pitch 角速度，°/s */
-            get_crg_pc_point()->pc_yaw_acc * RAD_TO_DEG,                             /* 视觉 Yaw 角加速度，°/s^2 */
-            get_crg_pc_point()->pc_pitch_acc * RAD_TO_DEG,                           /* 视觉 Pitch 角加速度，°/s^2 */
+            // get_crg_pc_point()->pc_yaw * RAD_TO_DEG,                                 /* 视觉 Yaw 角度，° */
+            // get_crg_pc_point()->pc_pitch * RAD_TO_DEG,                               /* 视觉 Pitch 角度，° */
+            // get_crg_pc_point()->pc_yaw_vel * RAD_TO_DEG,                             /* 视觉 Yaw 角速度，°/s */
+            // get_crg_pc_point()->pc_pitch_vel * RAD_TO_DEG,                           /* 视觉 Pitch 角速度，°/s */
+            // get_crg_pc_point()->pc_yaw_acc * RAD_TO_DEG,                             /* 视觉 Yaw 角加速度，°/s^2 */
+            // get_crg_pc_point()->pc_pitch_acc * RAD_TO_DEG,                           /* 视觉 Pitch 角加速度，°/s^2 */
             yaw_acceleration,                                                      /* Yaw IMU 角加速度，°/s^2 */
             pitch_acceleration,                                                    /* Pitch IMU 角加速度，°/s^2 */
             get_accel_data_point()[INS_ACCEL_Z_ADDRESS_OFFSET],                      /* 板体 Z 轴加速度，m/s^2 */
+            (fp32)shoot_left_motor->speed_rpm,                        /* I21 左摩擦轮实际转速（rpm） */
+            (fp32)(int16_t)hero_shoot.shoot_motor_left.give_current,  /* I22 左摩擦轮目标电流（CAN 原始值） */
+            (fp32)shoot_left_motor->given_current,                    /* I23 左摩擦轮反馈电流（CAN 原始值） */
+            (fp32)shoot_right_motor->speed_rpm,                       /* I24 右摩擦轮实际转速（rpm） */
+            (fp32)(int16_t)hero_shoot.shoot_motor_right.give_current, /* I25 右摩擦轮目标电流（CAN 原始值） */
+            (fp32)shoot_right_motor->given_current,                   /* I26 右摩擦轮反馈电流（CAN 原始值） */
             0.0f,                                                                  /* JustFloat 帧尾占位，请保留 */
         };
         taskEXIT_CRITICAL();
