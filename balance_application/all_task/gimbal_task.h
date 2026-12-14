@@ -109,7 +109,7 @@
 #define PITCH_TRAVEL_MAX_RAD       GIMBAL_PITCH_ABSOULATE_MAX_ANGLE   /* 抬头上限（IMU pitch） */
 #define PITCH_TRAVEL_MIN_RAD       GIMBAL_PITCH_ABSOULATE_MIN_ANGLE   /* 低头下限（IMU pitch） */
 
-#define Pitch_High_Max           0.6f         //pitch的最大角度
+#define Pitch_High_Max           0.57f         //pitch的最大角度
 #define Pitch_Low_Min            -0.15f        //pitch的最小角度rad
 
 #define PITCH_TRAVEL_DIR           (-1)       /* 手柄上推是低头，故正电流对应 pitch 减小 */
