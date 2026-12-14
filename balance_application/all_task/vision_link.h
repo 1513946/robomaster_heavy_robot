@@ -22,11 +22,11 @@
 
 /* 上行：INS -> 视觉（视觉要求：度，yaw 顺时针为正，pitch 抬头为负） */
 #define VISION_YAW_SIGN          (+1.0f)
-#define VISION_PITCH_SIGN        (+1.0f)
+#define VISION_PITCH_SIGN        (-1.0f)
 
 /* 下行：视觉 -> INS（视觉下发：rad，yaw 顺时针为正，pitch 抬头为正） */
 #define VISION_CMD_YAW_SIGN      (+1.0f)
-#define VISION_CMD_PITCH_SIGN    (-1.0f)
+#define VISION_CMD_PITCH_SIGN    (+1.0f)
 
 /* 协议常量 */
 #define VISION_USB_SOF           0xA5u
