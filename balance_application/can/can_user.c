@@ -147,6 +147,19 @@ void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan)
     }
 }
 
+/* CAN1 resumes in hardware. Skip new sends while it is bus-off. */
+static void can_send_gimbal_frame(const CAN_TxHeaderTypeDef *header, const uint8_t data[8])
+{
+    uint32_t mailbox;
+
+    if ((gimbal_can.Instance->ESR & CAN_ESR_BOFF) != 0U)
+    {
+        return;
+    }
+
+    (void)HAL_CAN_AddTxMessage(&gimbal_can, header, data, &mailbox);
+}
+
  /*CAN_send*/
 void CAN_send_remote_to_chassis(uint8_t left_switch)
                            
@@ -163,7 +176,6 @@ void CAN_send_remote_to_chassis(uint8_t left_switch)
 // fire
 void CAN_cmd_shoot(int16_t frie_right, int16_t frie_left,int16_t fric_down)
 {
-    uint32_t send_mail_box;
     gimbal_shoot_tx_msg.StdId = 0X200;
     gimbal_shoot_tx_msg.IDE = CAN_ID_STD;
     gimbal_shoot_tx_msg.RTR = CAN_RTR_DATA;
@@ -177,12 +189,11 @@ void CAN_cmd_shoot(int16_t frie_right, int16_t frie_left,int16_t fric_down)
     gimbal_shoot_can_send_data[6] = 0 >> 8;
     gimbal_shoot_can_send_data[7] = 0;
 
-    HAL_CAN_AddTxMessage(&gimbal_can, &gimbal_shoot_tx_msg, gimbal_shoot_can_send_data, &send_mail_box);
+    can_send_gimbal_frame(&gimbal_shoot_tx_msg, gimbal_shoot_can_send_data);
 }
 
 void CAN_cmd_shoot_two_fire(int16_t frie_right, int16_t frie_left)
 {
-    uint32_t send_mail_box;
     gimbal_shoot_tx_msg.StdId = 0X200;
     gimbal_shoot_tx_msg.IDE = CAN_ID_STD;
     gimbal_shoot_tx_msg.RTR = CAN_RTR_DATA;
@@ -196,7 +207,7 @@ void CAN_cmd_shoot_two_fire(int16_t frie_right, int16_t frie_left)
     gimbal_shoot_can_send_data[6] = 0 >> 8;
     gimbal_shoot_can_send_data[7] = 0;
 
-    HAL_CAN_AddTxMessage(&gimbal_can, &gimbal_shoot_tx_msg, gimbal_shoot_can_send_data, &send_mail_box);
+    can_send_gimbal_frame(&gimbal_shoot_tx_msg, gimbal_shoot_can_send_data);
 }
 
 
@@ -283,7 +294,6 @@ void CAN_gimbal_send_chassis(gimbal_c_send_data_t *gimbal_send_data)
 
 void CAN_motor_send_data_pitch(int16_t pitch_current)
 {
-    uint32_t send_mail_box;
 
     /* 3508 + C620: 0x1FF covers ESC ID 5..8, big-endian, range +-16384.
        The clamp also protects against any stale 30000-valued LQR path. */
@@ -305,7 +315,7 @@ void CAN_motor_send_data_pitch(int16_t pitch_current)
     gimbal_pitch_can_send_data[6] = 0;
     gimbal_pitch_can_send_data[7] = 0;
 
-    HAL_CAN_AddTxMessage(&gimbal_can, &gimbal_pitch_tx_msg, gimbal_pitch_can_send_data, &send_mail_box);
+    can_send_gimbal_frame(&gimbal_pitch_tx_msg, gimbal_pitch_can_send_data);
 }
 
 
