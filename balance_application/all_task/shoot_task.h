@@ -110,12 +110,12 @@
 /*================================ 摩擦轮电机PID参数 =================================*/
 // 右摩擦轮（电机1）参数
 #define FIRE1_SPEED_PID_KP      25.0f   // 比例系数
-#define FIRE1_SPEED_PID_KI      3.00f   // 积分系数
+#define FIRE1_SPEED_PID_KI      4.00f   // 积分系数
 #define FIRE1_SPEED_PID_KD      00.0f   // 微分系数
 
 // 左摩擦轮（电机2）参数
 #define FIRE2_SPEED_PID_KP      25.0f   // 比例系数
-#define FIRE2_SPEED_PID_KI      3.00f   // 积分系数
+#define FIRE2_SPEED_PID_KI      4.00f   // 积分系数
 #define FIRE2_SPEED_PID_KD      00.0f   // 微分系数
 
 // 下摩擦轮（电机3）参数
@@ -125,7 +125,7 @@
 
 // 摩擦轮PID公共参数
 #define FIRE_FIRE_PID_MAX_OUT  16384.0f // 输出电流上限
-#define FIRE_FIRE_PID_MAX_POUT 3000.0f  // 积分项上限
+#define FIRE_FIRE_PID_MAX_POUT 8000.0f  // 积分项上限
 
 /*================================ 枚举类型定义 =================================*/
 

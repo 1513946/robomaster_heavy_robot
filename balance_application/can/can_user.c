@@ -56,6 +56,8 @@ static uint8_t gimbal_yaw_can_send_data[8];
 
 static CAN_TxHeaderTypeDef gimbal_can_send_msg;
 static uint8_t gimbal_send_chassis_data[8];
+static volatile uint8_t chassis_follow_requested;
+#define CHASSIS_MODE_FOLLOW_GIMBAL 3U
 
 static CAN_TxHeaderTypeDef trigger_tx_msg;
 static uint8_t trigger_can_send_data[8];
@@ -287,7 +289,17 @@ void CAN_gimbal_send_chassis(gimbal_c_send_data_t *gimbal_send_data)
     gimbal_send_chassis_data[5] = ((gimbal_send_data->chassis_mode<<6)&(3<<6))|((gimbal_send_data->cap_mode<<5)&(1<<5))|((gimbal_send_data->top_mode<<4)&(1<<4))|((gimbal_send_data->follow_mode<<3)&(1<<3))|((gimbal_send_data->follow_mode_last<<2)&(1<<2))|((gimbal_send_data->key_control<<1)&(1<<1));  //Ê£ÓàÒ»Î»
     gimbal_send_chassis_data[6] = (0);
     gimbal_send_chassis_data[7] = (0);
-    HAL_CAN_AddTxMessage(&chassis_can, &gimbal_can_send_msg, gimbal_send_chassis_data, &send_mail_box);
+    if (HAL_CAN_AddTxMessage(&chassis_can, &gimbal_can_send_msg, gimbal_send_chassis_data,
+                            &send_mail_box) == HAL_OK)
+    {
+        chassis_follow_requested = (gimbal_send_data->chassis_mode == CHASSIS_MODE_FOLLOW_GIMBAL &&
+                                    gimbal_send_data->top_mode == 0U);
+    }
+}
+
+uint8_t CAN_Chassis_Follow_Requested(void)
+{
+    return chassis_follow_requested;
 }
 
 

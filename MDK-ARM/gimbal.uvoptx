@@ -158,7 +158,7 @@
         <Ww>
           <count>1</count>
           <WinNumber>1</WinNumber>
-          <ItemText>mini_gimbal</ItemText>
+          <ItemText>mini_gimbal,0x0A</ItemText>
         </Ww>
         <Ww>
           <count>2</count>
@@ -219,6 +219,16 @@
           <count>13</count>
           <WinNumber>1</WinNumber>
           <ItemText>feedforward_current,0x0A</ItemText>
+        </Ww>
+        <Ww>
+          <count>14</count>
+          <WinNumber>1</WinNumber>
+          <ItemText>yaw_auto_from_vision_w_</ItemText>
+        </Ww>
+        <Ww>
+          <count>15</count>
+          <WinNumber>1</WinNumber>
+          <ItemText>yaw_auto_from_vision_acc_</ItemText>
         </Ww>
       </WatchWindow1>
       <WatchWindow2>

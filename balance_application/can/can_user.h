@@ -125,6 +125,7 @@ extern void CAN_cmd_shoot_two_fire(int16_t frie_right, int16_t frie_left);      
 extern void CAN_cmd_gimbal_yaw(int16_t yaw);                                  //yaw
 extern void CAN_motor_send_data_pitch(int16_t pitch);		                  //pitch
 extern void CAN_cmd_trigger(int16_t trigger,int16_t ecd);                                 //trigger
+extern uint8_t CAN_Chassis_Follow_Requested(void);
 extern void CAN_gimbal_send_chassis(gimbal_c_send_data_t *gimbal_send_data);  //gimbal
 /*CAN_recive_point*/
 extern const motor_measure_t *get_motor_gimbal_fire_left_measure_point(void);

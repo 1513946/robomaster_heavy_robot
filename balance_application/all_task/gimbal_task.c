@@ -17,6 +17,7 @@
 #define AUTO_YAW_SET_RATE          1.5f      /* rad/s, vision target slew limit */
 #define AUTO_PITCH_SET_RATE        1.0f      /* rad/s, tune to measured max pitch rate */
 #define GIMBAL_DT                  0.001f    /* 1 kHz control period, s */
+#define YAW_ENCODER_FEEDBACK_TIMEOUT_MS 20U
 
 /* ===== DEBUG switch: 1 = lock yaw for pitch-only test, 0 = normal ===== */
 #define AIM_TEST_LOCK_YAW         0
@@ -40,7 +41,7 @@ static void Gimbal_Set_Mode(gimbal_control_t *hero_gimbal_set_mode);  // Ò£¿ØÆ÷É
 static void Gimbal_Mode_Change_Feedback_Change(gimbal_control_t *hero_gimbal_mode_change_feedback_change);  // Ä£Ê½ÇÐ»»·´À¡
 static void Gimbal_Feedback_Updata(gimbal_control_t *hero_gimbal_feedback_updata);    // ·´À¡¸üÐÂ
 static void Gimbal_Mode_Set_Control(gimbal_control_t *hero_gimbal_mode_set_control);  // Ä£Ê½ÇÐ»»¿ØÖÆ
-static void Gimbal_Control_Cacl(gimbal_control_t *hero_gimbal_control_cacl);          // ¿ØÖÆ¼ÆËã
+static void Gimbal_Control_Cacl(gimbal_control_t *hero_gimbal_control_cacl, uint8_t yaw_follow_limited);          // ¿ØÖÆ¼ÆËã
 
 // ×Óº¯ÊýÉùÃ÷
 static fp32 Motor_Ecd_To_Angle_yaw(uint16_t ecd,uint16_t ecd_zero_angle_set);  // YAWÖá±àÂëÆ÷×ª½Ç¶È
@@ -61,6 +62,7 @@ static fp32 Gimbal_Yaw_Acceleration_Feedforward(fp32 joint_acc, fp32 joint_rate)
 static fp32 Gimbal_Pitch_Speed_Loop(gimbal_control_t *g, fp32 joint_rate_target, pid_type_def *pid); /* ×ªËÙ»·£º½ÇËÙ¶ÈÄ¿±ê -> µçÁ÷ */
 /* ==================== YAW Öá½Ç¶ÈÏÞÖÆ ==================== */
 static fp32    Yaw_Joint_Angle(uint16_t ecd);
+static uint8_t Gimbal_Yaw_Limit_Follow_Setpoint(gimbal_control_t *g);
 static void    Gimbal_Yaw_Limit_Setpoint(gimbal_control_t *g);
 
 /* ÔÆÌ¨¿ØÖÆÄÚ²¿×´Ì¬ */
@@ -99,14 +101,17 @@ void Gimbal_Task(void const * argument)
 
     while(1)
     {
+        uint8_t yaw_follow_limited;
+
         // ÔÆÌ¨¿ØÖÆÖ÷Ñ­»·
         Gimbal_Set_Mode(&mini_gimbal);  // ÉèÖÃÔÆÌ¨¿ØÖÆÄ£Ê½
         Gimbal_Mode_Change_Feedback_Change(&mini_gimbal);  // Ä£Ê½ÇÐ»»·´À¡´¦Àí
         Gimbal_Feedback_Updata(&mini_gimbal);  // ¸üÐÂ·´À¡Êý¾Ý
         Gimbal_Mode_Set_Control(&mini_gimbal);  // ¸ù¾ÝÄ£Ê½ÉèÖÃ¿ØÖÆÁ¿
 
+        yaw_follow_limited = Gimbal_Yaw_Limit_Follow_Setpoint(&mini_gimbal);
         Gimbal_Yaw_Limit_Setpoint(&mini_gimbal);  // yaw ½Ç¶È·½ÏòÏÞÖÆ
-        Gimbal_Control_Cacl(&mini_gimbal);  // ¿ØÖÆ¼ÆËã
+        Gimbal_Control_Cacl(&mini_gimbal, yaw_follow_limited);  // ¿ØÖÆ¼ÆËã
 
         // ·¢ËÍ¿ØÖÆÖ¸Áîµ½µç»ú
         CAN_cmd_gimbal_yaw((int16_t)mini_gimbal.yaw_gimbal_motor.give_current);
@@ -465,8 +470,10 @@ static void Gimbal_Feedback_Updata(gimbal_control_t *hero_gimbal_feedback_updata
     hero_gimbal_feedback_updata->yaw_gimbal_motor.absolute_angle = 
         *(hero_gimbal_feedback_updata->gimbal_INS_angle_point + INS_YAW_ADDRESS_OFFSET);
     
-	hero_gimbal_feedback_updata->yaw_gimbal_motor.absolute_gyro = 
+    const fp32 yaw_rate =
         *(hero_gimbal_feedback_updata->gimbal_INS_gyro_point + INS_GYRO_Z_ADDRESS_OFFSET);
+    hero_gimbal_feedback_updata->yaw_gimbal_motor.absolute_gyro =
+        (fabsf(yaw_rate) < (3.0f * PI / 180.0f)) ? 0.0f : yaw_rate;
 
     // /* °Ñ yaw ¹Ø½Ú¾ø¶Ô±àÂëÆ÷ËÍ¸ø IMU ÈÎÎñ£º6 ÖáµÄ yaw Ã»ÓÐ¾ø¶Ô¹Û²â£¬
     //    ÓÃ±àÂëÆ÷½ÇËÙ¶Èµ±¶ÀÁ¢²Î¿¼À´ÔÚÏßÐÞÕýÍÓÂÝÁãÆ« */
@@ -1007,7 +1014,7 @@ static void Gimbal_Mode_Set_Control(gimbal_control_t *hero_gimbal_mode_set_contr
  * @param hero_gimbal_control_cacl ÔÆÌ¨¿ØÖÆ½á¹¹ÌåÖ¸Õë
  * @note ¸ù¾Ýµç»úÄ£Ê½ºÍ¿ØÖÆÄ£Ê½¼ÆËã×îÖÕµÄ¿ØÖÆµçÁ÷
  */
-static void Gimbal_Control_Cacl(gimbal_control_t *hero_gimbal_control_cacl)
+static void Gimbal_Control_Cacl(gimbal_control_t *hero_gimbal_control_cacl, uint8_t yaw_follow_limited)
 {
     
     
@@ -1106,7 +1113,7 @@ static void Gimbal_Control_Cacl(gimbal_control_t *hero_gimbal_control_cacl)
                                        hero_gimbal_control_cacl->yaw_gimbal_motor.absolute_angle,
                                        hero_gimbal_control_cacl->yaw_gimbal_motor.absolute_angle_set);
 
-            if (auto_target_active)
+            if (auto_target_active && !yaw_follow_limited)
             {
                 yaw_rate += (fp32)yaw_auto_from_vision_w_ * hero_gimbal_control_cacl->hero_pc->pc_yaw_vel
                 +yaw_auto_from_vision_acc_* hero_gimbal_control_cacl->hero_pc->pc_pitch_acc;
@@ -1123,7 +1130,8 @@ static void Gimbal_Control_Cacl(gimbal_control_t *hero_gimbal_control_cacl)
                          hero_gimbal_control_cacl->yaw_gimbal_motor.absolute_gyro,
                          hero_gimbal_control_cacl->yaw_gimbal_motor.absolute_gyro_set);
 
-            if ((hero_gimbal_control_cacl->hero_pc != NULL) &&
+            if (!yaw_follow_limited &&
+                (hero_gimbal_control_cacl->hero_pc != NULL) &&
                 (hero_gimbal_control_cacl->hero_pc->pc_enable_flag > 0))
             {
                 hero_gimbal_control_cacl->yaw_gimbal_motor.give_current +=
@@ -1348,6 +1356,45 @@ static void Gimbal_Auto_Control(fp32 *yaw, fp32 *pitch, gimbal_control_t *gimbal
 }
 
 /* ==================== YAW Öá½Ç¶ÈÏÞÖÆ£¨ÊµÏÖ£© ==================== */
+
+static uint8_t Gimbal_Yaw_Limit_Follow_Setpoint(gimbal_control_t *g)
+{
+    fp32 joint_angle_from_front;
+    fp32 chassis_yaw;
+    fp32 target_from_front;
+    uint32_t encoder_tick;
+
+    if (g->yaw_gimbal_motor.gimbal_motor_mode != MOTOR_GYRO || !CAN_Chassis_Follow_Requested())
+    {
+        return 0U;
+    }
+
+    encoder_tick = yaw_ecd_update_tick;
+    if (encoder_tick == 0U || HAL_GetTick() - encoder_tick >= YAW_ENCODER_FEEDBACK_TIMEOUT_MS)
+    {
+        g->yaw_gimbal_motor.absolute_angle_set = g->yaw_gimbal_motor.absolute_angle;
+        return 1U;
+    }
+
+    /* Convert the chassis front into the same reference frame as the absolute yaw target. */
+    joint_angle_from_front = Motor_Ecd_To_Angle_yaw(g->yaw_gimbal_motor.gimbal_motor_measure->ecd,
+                                                   YAW_CHASSIS_FORWARD_ECD);
+    chassis_yaw = Gimbal_WrapPi(g->yaw_gimbal_motor.absolute_angle -
+                               joint_angle_from_front * YAW_IMU_TO_JOINT_SIGN);
+    target_from_front = Gimbal_WrapPi(g->yaw_gimbal_motor.absolute_angle_set - chassis_yaw);
+
+    if (target_from_front >= YAW_CHASSIS_FOLLOW_LIMIT_RAD)
+    {
+        g->yaw_gimbal_motor.absolute_angle_set = Gimbal_WrapPi(chassis_yaw + YAW_CHASSIS_FOLLOW_LIMIT_RAD);
+        return 1U;
+    }
+    if (target_from_front <= -YAW_CHASSIS_FOLLOW_LIMIT_RAD)
+    {
+        g->yaw_gimbal_motor.absolute_angle_set = Gimbal_WrapPi(chassis_yaw - YAW_CHASSIS_FOLLOW_LIMIT_RAD);
+        return 1U;
+    }
+    return 0U;
+}
 
 /**
  * @brief ±àÂëÆ÷Öµ»»Ëã³É¹Ø½Ú½Ç

@@ -70,6 +70,8 @@
 
 // ============================ 云台零点设置 ============================
 #define YAW_ZERO_ANGLE_SET    6533             // YAW轴零点位置（9025电机，待设置）
+#define YAW_CHASSIS_FORWARD_ECD     57300U  /* Match the chassis YAW_ZERO_ANGLE_SET. */
+#define YAW_CHASSIS_FOLLOW_LIMIT_RAD (10.0f * PI / 180.0f)
 #define YAW_CHANGE_ANGLE_SET  0            // YAW轴掉头零点位置（9025电机，待设置）
 #define YAW_CHANGE_WAIT_TIME  1600             // 掉头等待时间（控制周期数）
 #define PITCH_ZERO_ANGLE_SET  1891             // PITCH轴零点位置
@@ -80,7 +82,7 @@
 #define PITCH_MOUSE_SEN       0.000008f        // PITCH轴鼠标灵敏度
 
 // 遥控器灵敏度
-#define YAW_RC_SEN           -0.000008f        // YAW轴遥控器灵敏度（负号表示方向）
+#define YAW_RC_SEN           -0.000004f        // YAW轴遥控器灵敏度（负号表示方向）
 #define PITCH_RC_SEN          0.000004f        // PITCH轴遥控器灵敏度
 
 // 遥控器通道定义
@@ -246,15 +248,15 @@
 #define YAW_ANGLE_KP_AC       15.0f        // 25.0f，与普通模式相同
 #define YAW_ANGLE_KI_AC       0.0f         // 0.0f
 #define YAW_ANGLE_KD_AC       0.0f         // 5.0f
-#define YAW_ANGLE_AC_MAX      10.0f         // 6.0f
-#define YAW_ANGLE_I_AC_MAX    0.5f         // 0.5f
+#define YAW_ANGLE_AC_MAX      1000.0f      // 6.0f
+#define YAW_ANGLE_I_AC_MAX    100.0f       // 0.5f
 
 // 自瞄速度控制
-#define YAW_SPEED_KP_AC       80.0f        // 150.0f，与普通模式相同
+#define YAW_SPEED_KP_AC       350.0f        // 150.0f，与普通模式相同
 #define YAW_SPEED_KI_AC       0.0f          // 0.0f
-#define YAW_SPEED_KD_AC       0.0f          // 5.0f
-#define YAW_SPEED_AC_MAX      2000.0f       // 2000.0f
-#define YAW_SPEED_I_AC_MAX    200.0f        // 200.0f
+#define YAW_SPEED_KD_AC       20.0f          // 5.0f
+#define YAW_SPEED_AC_MAX      20000.0f       //2000.0f
+#define YAW_SPEED_I_AC_MAX    200.0f        //200.0f
 
 // 自瞄电流控制
 #define YAW_CURRENT_KP_AC     0                // 自瞄电流环比例系数（未使用）

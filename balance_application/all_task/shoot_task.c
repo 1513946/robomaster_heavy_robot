@@ -326,8 +326,8 @@ static void shoot_speed_set(hero_shoot_t *shoot_speed_set)
 {
     if (shoot_speed_set->trigger_motor.trigger_mode == TRIGGER_READY)
     {
-        shoot_speed_set->shoot_motor_right.speed_set = -5000;  // 右摩擦轮   负值顺时针
-        shoot_speed_set->shoot_motor_left.speed_set = 5000;   // 左摩擦轮   正值逆时针
+        shoot_speed_set->shoot_motor_right.speed_set = -6000;  // 右摩擦轮   负值顺时针
+        shoot_speed_set->shoot_motor_left.speed_set = 6000;   // 左摩擦轮   正值逆时针
         // shoot_speed_set->shoot_motor_3.speed_set = 4100;   // 下摩擦轮
     }
     else
