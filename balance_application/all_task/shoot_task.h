@@ -109,13 +109,13 @@
 
 /*================================ 摩擦轮电机PID参数 =================================*/
 // 右摩擦轮（电机1）参数
-#define FIRE1_SPEED_PID_KP      25.0f   // 比例系数
-#define FIRE1_SPEED_PID_KI      4.00f   // 积分系数
+#define FIRE1_SPEED_PID_KP      45.0f   // 比例系数
+#define FIRE1_SPEED_PID_KI      3.5f   // 积分系数
 #define FIRE1_SPEED_PID_KD      00.0f   // 微分系数
 
 // 左摩擦轮（电机2）参数
-#define FIRE2_SPEED_PID_KP      25.0f   // 比例系数
-#define FIRE2_SPEED_PID_KI      4.00f   // 积分系数
+#define FIRE2_SPEED_PID_KP      45.0f   // 比例系数
+#define FIRE2_SPEED_PID_KI      3.5f   // 积分系数
 #define FIRE2_SPEED_PID_KD      00.0f   // 微分系数
 
 // 下摩擦轮（电机3）参数
@@ -148,6 +148,7 @@ typedef enum
     TRIGGER_STOP = 0,  // 停止拨弹
     TRIGGER_READY,     // 正向拨弹
     TRIGGER_REVERSE,   // 退弹
+    TRIGGER_SINGLE,    // 正向单发（右下左上、拨轮下拉）
 } trigger_mode_e;
 
 /*================================ 结构体定义 =================================*/
@@ -185,6 +186,7 @@ typedef struct
 {
     const motor_measure_t *trigger_motor_measure;  // 电机测量数据指针
     trigger_mode_e trigger_mode;                   // 拨弹盘工作模式
+    uint8_t single_fire_flag;                      // 单发模式已打出一发
     trigger_block_t tigger_bolck;                  // 堵转检测状态
     
     lqr_type_def lqr;                              // LQR三环控制器

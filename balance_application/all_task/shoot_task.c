@@ -81,6 +81,7 @@ static void Shoot_Init(hero_shoot_t *shoot_init)
     // 初始化状态
     shoot_init->shoot_mode = SHOOT_STOP;
     shoot_init->trigger_motor.trigger_mode = TRIGGER_STOP;
+    shoot_init->trigger_motor.single_fire_flag = 0;
     shoot_init->fire_flag_change = 0;
     shoot_init->fire_flag_time = 0;
     
@@ -124,10 +125,11 @@ static void Shoot_Mode_Set(hero_shoot_t *shoot_mode)
     trigger_motor_t *trigger = &shoot_mode->trigger_motor;
     trigger_mode_e trigger_mode = TRIGGER_STOP;
 
-    // 右下左上打弹，右中左上退弹，右上保留比赛档的拨弹方向。
+    // 右下左上拨轮下拉单发，其余正向连发；右中左上退弹，右上保留比赛档。
     if (left_is_up && (switch_is_down(right_switch) || right_is_up))
     {
-        trigger_mode = TRIGGER_READY;
+        trigger_mode = (switch_is_down(right_switch) && remote->rc.ch[4] < -300) ?
+                       TRIGGER_SINGLE : TRIGGER_READY;
     }
     else if ((left_is_up && switch_is_mid(right_switch)) ||
              (right_is_up && switch_is_down(left_switch)))
@@ -173,6 +175,7 @@ static void Shoot_Mode_Set(hero_shoot_t *shoot_mode)
             trigger->trigger_motor_angle_set = trigger->add_angle;
             trigger->tigger_bolck.block_time = 0;
             trigger->tigger_bolck.reverse_time = 0;
+            trigger->single_fire_flag = 0;
         }
         shoot_mode->shoot_mode = trigger_mode == TRIGGER_STOP ? SHOOT_STOP : SHOOT_START;
     }
@@ -324,7 +327,8 @@ static fp32 Motor_Ecd_To_Angle(uint16_t ecd, uint16_t ecd_zero_angle_set)
   */
 static void shoot_speed_set(hero_shoot_t *shoot_speed_set)
 {
-    if (shoot_speed_set->trigger_motor.trigger_mode == TRIGGER_READY)
+    if (shoot_speed_set->trigger_motor.trigger_mode == TRIGGER_READY ||
+        shoot_speed_set->trigger_motor.trigger_mode == TRIGGER_SINGLE)
     {
         shoot_speed_set->shoot_motor_right.speed_set = -6000;  // 右摩擦轮   负值顺时针
         shoot_speed_set->shoot_motor_left.speed_set = 6000;   // 左摩擦轮   正值逆时针
@@ -349,10 +353,10 @@ static void shoot_power_set(hero_shoot_t *shoot_speed_set)
 
     // 打弹和退弹使用原来的拨弹间隔。
     shoot_speed_set->trigger_motor.shoot_ban_hz =
-        shoot_speed_set->trigger_motor.trigger_mode == TRIGGER_READY ? 500 : 1000;
+        shoot_speed_set->trigger_motor.trigger_mode == TRIGGER_READY ? 300 : 1000;
 }
 
-  float need_angle = 40.3f;
+  float need_angle = 40.0f;
 /**
   * @brief 射击频率控制
   * @param shooot_bullet_control: 射击系统结构体指针
@@ -360,6 +364,17 @@ static void shoot_power_set(hero_shoot_t *shoot_speed_set)
 static void shoot_bullet_control(hero_shoot_t *shooot_bullet_control)
 {
     trigger_motor_t *trigger = &shooot_bullet_control->trigger_motor;
+
+    // 单发档每次进入只补一个拨弹角度，换档后重新允许单发。
+    if (trigger->trigger_mode == TRIGGER_SINGLE)
+    {
+        if (trigger->single_fire_flag == 0 && trigger->fire_power_flag == 1)
+        {
+            trigger->single_fire_flag = 1;
+            trigger->trigger_motor_angle_set += need_angle;
+        }
+        return;
+    }
 
     // 鼠标左键、拨轮或自瞄发出拨弹请求。
     if ((shooot_bullet_control->press_l == 1 ||
@@ -416,7 +431,8 @@ static void trigger_motor_turn_back(hero_shoot_t *shoot_block)
     {
         if(shoot_block->trigger_motor.tigger_bolck.reverse_time == 1)
         {  
-            if (shoot_block->trigger_motor.trigger_mode == TRIGGER_READY)
+            if (shoot_block->trigger_motor.trigger_mode == TRIGGER_READY ||
+                shoot_block->trigger_motor.trigger_mode == TRIGGER_SINGLE)
             // 设置反转角度
            { shoot_block->trigger_motor.trigger_motor_angle_set = 
                 shoot_block->trigger_motor.add_angle + block_need_angle;}
