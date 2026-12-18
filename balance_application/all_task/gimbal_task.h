@@ -256,7 +256,7 @@
 #define YAW_SPEED_KI_AC       0.0f          // 0.0f
 #define YAW_SPEED_KD_AC       20.0f          // 5.0f
 #define YAW_SPEED_AC_MAX      20000.0f       //2000.0f
-#define YAW_SPEED_I_AC_MAX    200.0f        //200.0f
+#define YAW_SPEED_I_AC_MAX    200.0f        //200.0f/
 
 // 自瞄电流控制
 #define YAW_CURRENT_KP_AC     0                // 自瞄电流环比例系数（未使用）
