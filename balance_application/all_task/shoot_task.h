@@ -65,8 +65,11 @@
 #define MOTOR_R                     0.05                                     // 拨弹盘半径（米）
 #define MAX_OUT                     1000                                     // 3508电机最大输出电流（CAN报文值）
 
-
-
+/*================================ 拨弹盘角度换算参数 =================================*/
+#define TRIGGER_ENCODER_COUNTS_PER_REV  8192.0f  // C620反馈：转子机械角0~8191，一圈8192个计数
+#define TRIGGER_DEGREES_PER_REV         360.0f   // 一圈对应的角度（度）
+#define TRIGGER_P19_REDUCTION_RATIO     (3591.0f / 187.0f)  // P19内置减速比：转子圈数/P19输出圈数
+#define TRIGGER_DIAL_REDUCTION_RATIO    (117.0f / 37.0f)    // 拨盘外减速比：P19输出圈数/拨盘圈数
 
 /*================================ 遥控器按键宏 =================================*/
 #define FIRE_ON                     KEY_PRESSED_OFFSET_R  // 启动/停止摩擦轮按键（R键）

@@ -8,7 +8,6 @@ fp32 shoot_lqr[5]= {0.0f,1500.0f,0.0f,1000.0f,0.0f};
 
 // 静态函数声明
 static void Shoot_Init(hero_shoot_t *shoot_init);                     // 射击系统初始化
-static void Shoot_Cacl_Loop(hero_shoot_t *shoot_cacl);                // 射击计算循环
 static void Shoot_Mode_Set(hero_shoot_t *shoot_mode);                 // 射击模式设置
 static void Shoot_Feedback_Updata(hero_shoot_t *shoot_feedback_updata); // 反馈数据更新
 static void Shoot_Control_Set(hero_shoot_t *shoot_control_set);       // 控制量设置
@@ -45,8 +44,6 @@ void Shoot_Task(void const * argument)
         Shoot_Mode_Set(&hero_shoot);
         // 设置控制量
         Shoot_Control_Set(&hero_shoot);
-        // 计算循环
-        Shoot_Cacl_Loop(&hero_shoot);
          
         // 注释掉的实际CAN通信代码
        
@@ -212,18 +209,21 @@ static void Shoot_Feedback_Updata(hero_shoot_t *shoot_feedback_updata)
     float fix_last_dials_ecd = (float)shoot_feedback_updata->trigger_motor.trigger_motor_measure->last_ecd;
     shoot_feedback_updata->trigger_motor.dials_ecd_count = fix_dials_ecd - fix_last_dials_ecd;
     
-    // 编码器溢出处理
-    if(shoot_feedback_updata->trigger_motor.dials_ecd_count > (0.5 * 8192))
+    // 编码器溢出处理：C620反馈的是转子机械角，范围0~8191
+    if(shoot_feedback_updata->trigger_motor.dials_ecd_count > (0.5f * TRIGGER_ENCODER_COUNTS_PER_REV))
     {
-        shoot_feedback_updata->trigger_motor.dials_ecd_count -= 8192;
+        shoot_feedback_updata->trigger_motor.dials_ecd_count -= TRIGGER_ENCODER_COUNTS_PER_REV;
     }
-    else if(shoot_feedback_updata->trigger_motor.dials_ecd_count < (-0.5 * 8192))
+    else if(shoot_feedback_updata->trigger_motor.dials_ecd_count < (-0.5f * TRIGGER_ENCODER_COUNTS_PER_REV))
     {
-        shoot_feedback_updata->trigger_motor.dials_ecd_count += 8192;
+        shoot_feedback_updata->trigger_motor.dials_ecd_count += TRIGGER_ENCODER_COUNTS_PER_REV;
     }
     
-    // 累加角度计算（编码器值转换为角度）
-    shoot_feedback_updata->trigger_motor.add_angle += (shoot_feedback_updata->trigger_motor.dials_ecd_count / 8192) * 18.947368 / 3.16;
+    // 编码器计数 -> 转子圈数 -> 转子角度 -> P19输出角 -> 拨盘角度
+    shoot_feedback_updata->trigger_motor.add_angle +=
+        (shoot_feedback_updata->trigger_motor.dials_ecd_count /
+         TRIGGER_ENCODER_COUNTS_PER_REV) * TRIGGER_DEGREES_PER_REV /
+        (TRIGGER_P19_REDUCTION_RATIO * TRIGGER_DIAL_REDUCTION_RATIO);
 }
 
 /**
@@ -269,33 +269,37 @@ static void Shoot_Control_Set(hero_shoot_t *shoot_control_set)
             lqr_cal(&shoot_control_set->trigger_motor.lqr, feed_back_triiger, set_trigger);
     }
     
-    // 摩擦轮电机PID控制
-    shoot_control_set->shoot_motor_right.give_current = 
-        pid_calc(&shoot_control_set->shoot_motor_right.pid_shoot_speed,
-                shoot_control_set->shoot_motor_right.feedback_speed,
-                shoot_control_set->shoot_motor_right.speed_set)+feedforward_current;
-    shoot_control_set->shoot_motor_left.give_current = 
-        pid_calc(&shoot_control_set->shoot_motor_left.pid_shoot_speed,
-                shoot_control_set->shoot_motor_left.feedback_speed,
-                shoot_control_set->shoot_motor_left.speed_set)-feedforward_current;
+    shoot_motor_t *right_motor = &shoot_control_set->shoot_motor_right;
+    shoot_motor_t *left_motor = &shoot_control_set->shoot_motor_left;
+
+    // 目标转速为 0 时直接清零电流，同时清除增量 PID 的历史输出。
+    if (right_motor->speed_set == 0.0f)
+    {
+        right_motor->give_current = 0.0f;
+        pid_clear(&right_motor->pid_shoot_speed);
+    }
+    else
+    {
+        right_motor->give_current = pid_calc(&right_motor->pid_shoot_speed,
+                                             right_motor->feedback_speed,
+                                             right_motor->speed_set) + feedforward_current;
+    }
+
+    if (left_motor->speed_set == 0.0f)
+    {
+        left_motor->give_current = 0.0f;
+        pid_clear(&left_motor->pid_shoot_speed);
+    }
+    else
+    {
+        left_motor->give_current = pid_calc(&left_motor->pid_shoot_speed,
+                                            left_motor->feedback_speed,
+                                            left_motor->speed_set) - feedforward_current;
+    }
     // shoot_control_set->shoot_motor_3.give_current = 
     //     pid_calc(&shoot_control_set->shoot_motor_3.pid_shoot_speed,
     //             shoot_control_set->shoot_motor_3.feedback_speed,
     //             shoot_control_set->shoot_motor_3.speed_set);
-}
-
-/**
-  * @brief 射击计算循环（当前为空函数）
-  * @param shoot_cacl: 射击系统结构体指针
-  */
-static void Shoot_Cacl_Loop(hero_shoot_t *shoot_cacl)
-{
-    // 预留的计算函数，可根据需要添加其他计算逻辑
-    if (shoot_cacl->trigger_motor.trigger_mode == TRIGGER_REVERSE)
-    {
-        shoot_cacl->shoot_motor_right.give_current=0;
-        shoot_cacl->shoot_motor_left.give_current=0;
-    }
 }
 
 /**
@@ -356,7 +360,7 @@ static void shoot_power_set(hero_shoot_t *shoot_speed_set)
         shoot_speed_set->trigger_motor.trigger_mode == TRIGGER_READY ? 300 : 1000;
 }
 
-  float need_angle = 40.0f;
+  float need_angle = 40.0f;  // 9孔理论步距：360度/9
 /**
   * @brief 射击频率控制
   * @param shooot_bullet_control: 射击系统结构体指针
