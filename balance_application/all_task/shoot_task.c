@@ -80,8 +80,16 @@ static void Shoot_Init(hero_shoot_t *shoot_init)
     shoot_init->shoot_mode = SHOOT_STOP;
     shoot_init->trigger_motor.trigger_mode = TRIGGER_STOP;
     shoot_init->trigger_motor.single_fire_flag = 0;
+    shoot_init->trigger_motor.shot_wait_confirm = 0;
+    shoot_init->trigger_motor.shot_speed_dropped = 0;
+    shoot_init->trigger_motor.shot_empty_time = 0;
+    shoot_init->trigger_motor.shot_empty_searched = 0;
     shoot_init->trigger_motor.trigger_last_target_angle = 0.0f;
     shoot_init->trigger_motor.trigger_last_target_dir = 1;
+    shoot_init->trigger_motor.shot_slot_target = 0.0f;
+    shoot_init->trigger_motor.shot_last_angle = 0.0f;
+    shoot_init->trigger_motor.shot_step_error = 0.0f;
+    shoot_init->trigger_motor.shot_angle_valid = 0;
     shoot_init->trigger_motor.tigger_bolck.block_angle = 0.0f;
     shoot_init->trigger_motor.tigger_bolck.block_dir = 1;
     shoot_init->trigger_motor.tigger_bolck.block_target_angle = 0.0f;
@@ -183,6 +191,8 @@ static void Shoot_Mode_Set(hero_shoot_t *shoot_mode)
             trigger->trigger_last_target_angle = trigger->add_angle;
             trigger->trigger_last_target_dir =
                 (trigger_mode == TRIGGER_REVERSE) ? -1 : 1;
+            trigger->shot_slot_target = trigger->add_angle;
+            trigger->shot_angle_valid = 0;
             trigger->tigger_bolck.block_angle = trigger->add_angle;
             trigger->tigger_bolck.block_dir = trigger->trigger_last_target_dir;
             trigger->tigger_bolck.block_target_angle = trigger->add_angle;
@@ -258,6 +268,10 @@ static void Shoot_Control_Set(hero_shoot_t *shoot_control_set)
         // 摩擦轮速度设为0
         shoot_control_set->shoot_motor_right.speed_set = 0;
         shoot_control_set->shoot_motor_left.speed_set = 0;
+        shoot_control_set->trigger_motor.shot_wait_confirm = 0;
+        shoot_control_set->trigger_motor.shot_speed_dropped = 0;
+        shoot_control_set->trigger_motor.shot_empty_time = 0;
+        shoot_control_set->trigger_motor.shot_empty_searched = 0;
         // shoot_control_set->shoot_motor_3.speed_set = 0;
         
 
@@ -277,18 +291,19 @@ static void Shoot_Control_Set(hero_shoot_t *shoot_control_set)
 
         trigger_motor_t *trigger = &shoot_control_set->trigger_motor;
 
-        // READY档没有开火命令时旁路位置环，给拨弹电机恒定的正向小电流，
-        // 让拨盘持续正向缓慢移动；开火或堵转回退时恢复原LQR控制。
+        /* READY档空闲恒流逻辑暂时停用，先保持目标角度，避免松手时目标被同步成当前角。
         uint8_t ready_idle = (trigger->trigger_mode == TRIGGER_READY) &&
                              (shoot_fire_requested(shoot_control_set) == 0) &&
                              (trigger->tigger_bolck.reverse_time == 0) &&
                              (trigger->tigger_bolck.block_fault == 0);
-                             
+
         if (ready_idle)
         {
             // 目标角跟随当前角，恢复开火时LQR不会把拨盘拉回旧目标。
             trigger->trigger_motor_angle_set = trigger->add_angle;
         }
+        */
+        uint8_t ready_idle = 0;
 
         idle=ready_idle;
 
@@ -454,6 +469,23 @@ static uint8_t shoot_fire_requested(const hero_shoot_t *shoot_request)
 }
 
 /**
+  * @brief 判断摩擦轮平均转速是否达到开火要求
+  * @param shoot_ready: 射击系统结构体指针
+  * @return 1=允许发射，0=转速未达到
+  */
+static uint8_t shoot_friction_speed_ready(const hero_shoot_t *shoot_ready)
+{
+    fp32 target_speed =
+        (__fabs(shoot_ready->shoot_motor_right.speed_set) +
+         __fabs(shoot_ready->shoot_motor_left.speed_set)) * 0.5f;
+    fp32 average_speed =
+        (__fabs(shoot_ready->shoot_motor_right.feedback_speed) +
+         __fabs(shoot_ready->shoot_motor_left.feedback_speed)) * 0.5f;
+
+    return average_speed > target_speed - 500.0f;
+}
+int friction_ready=0;
+/**
   * @brief 射击频率控制
   * @param shooot_bullet_control: 射击系统结构体指针
   */
@@ -461,10 +493,93 @@ static void shoot_bullet_control(hero_shoot_t *shooot_bullet_control)
 {
     trigger_motor_t *trigger = &shooot_bullet_control->trigger_motor;
 
+    if (trigger->trigger_mode != TRIGGER_READY ||
+        shoot_fire_requested(shooot_bullet_control) == 0)
+    {
+        trigger->shot_wait_confirm = 0;
+        trigger->shot_speed_dropped = 0;
+        trigger->shot_empty_time = 0;
+        trigger->shot_empty_searched = 0;
+    }
+    else if (trigger->shot_wait_confirm)
+    {
+        if (shoot_friction_speed_ready(shooot_bullet_control) == 0)
+        {
+            if (trigger->shot_speed_dropped == 0)
+            {
+                if (trigger->shot_angle_valid)
+                {
+                    fp32 actual_step =
+                        (fp32)trigger->trigger_last_target_dir *
+                        (trigger->add_angle - trigger->shot_last_angle);
+                    fp32 step_error = actual_step - need_angle;
+
+                    trigger->shot_step_error += SHOT_STEP_FILTER_ALPHA *
+                                                (step_error - trigger->shot_step_error);
+
+                    if (trigger->shot_step_error > SHOT_STEP_ERROR_LIMIT)
+                    {
+                        trigger->shot_step_error = SHOT_STEP_ERROR_LIMIT;
+                    }
+                    else if (trigger->shot_step_error < -SHOT_STEP_ERROR_LIMIT)
+                    {
+                        trigger->shot_step_error = -SHOT_STEP_ERROR_LIMIT;
+                    }
+                }
+
+                trigger->shot_last_angle = trigger->add_angle;
+                trigger->shot_angle_valid = 1;
+                trigger->shot_empty_time = 0;
+            }
+            trigger->shot_speed_dropped = 1;
+            trigger->shot_empty_searched = 0;
+        }
+        else if (trigger->shot_speed_dropped)
+        {
+            trigger->shot_wait_confirm = 0;
+            trigger->shot_speed_dropped = 0;
+            trigger->shot_empty_time = 0;
+            trigger->shot_empty_searched = 0;
+        }
+        else if (__fabs(trigger->trigger_motor_angle_set - trigger->add_angle) < BLOCK_ANGLE_ERROR)
+        {
+            if (++trigger->shot_empty_time >= SHOT_EMPTY_WAIT_TIME)
+            {
+                trigger->shot_empty_time = 0;
+
+                if (trigger->shot_empty_searched == 0)
+                {
+                    // 目标位没有掉速，先追加一段搜索角度，避免把机械误差当成空弹。
+                    trigger->trigger_motor_angle_set =
+                        trigger->shot_slot_target + SHOT_EMPTY_SEARCH_ANGLE;
+                    trigger->shot_empty_searched = 1;
+                }
+                else
+                {
+                    // 判定为空弹：清掉步距修正，下一格从原始目标加 40° 推进。
+                    trigger->shot_step_error = 0.0f;
+                    trigger->shot_angle_valid = 0;
+                    trigger->shot_slot_target += need_angle;
+                    trigger->trigger_last_target_angle =
+                        trigger->shot_slot_target - need_angle;
+                    trigger->trigger_last_target_dir = 1;
+                    trigger->trigger_motor_angle_set = trigger->shot_slot_target;
+                    trigger->shot_empty_searched = 0;
+                    trigger->shoot_ban_time_hz = 1;
+                }
+            }
+        }
+        else
+        {
+            trigger->shot_empty_time = 0;
+        }
+    }
+
     // 单发档每次进入只补一个拨弹角度，换档后重新允许单发。
     if (trigger->trigger_mode == TRIGGER_SINGLE)
     {
-        if (trigger->single_fire_flag == 0 && trigger->fire_power_flag == 1)
+        if (trigger->single_fire_flag == 0 && trigger->fire_power_flag == 1 &&
+            shoot_friction_speed_ready(shooot_bullet_control))
         {
             trigger->single_fire_flag = 1;
             trigger_motor_add_need_angle(trigger, 1.0f);
@@ -474,11 +589,14 @@ static void shoot_bullet_control(hero_shoot_t *shooot_bullet_control)
 
     // 鼠标左键、拨轮或自瞄发出拨弹请求。
     if (shoot_fire_requested(shooot_bullet_control) &&
-        trigger->shoot_ban_time_hz == 0 && trigger->fire_power_flag == 1)
+        trigger->shoot_ban_time_hz == 0 && trigger->fire_power_flag == 1 &&
+        trigger->shot_wait_confirm == 0 &&
+        shoot_friction_speed_ready(shooot_bullet_control))
     {
         trigger->shoot_ban_time_hz = 1;
         trigger->fire_ban_hz = 1;
     }
+    friction_ready=shoot_friction_speed_ready(shooot_bullet_control);
 
     if (trigger->shoot_ban_time_hz != 0)
     {
@@ -493,7 +611,17 @@ static void shoot_bullet_control(hero_shoot_t *shooot_bullet_control)
     {
         if (trigger->trigger_mode == TRIGGER_READY)
         {
-            trigger_motor_add_need_angle(trigger, 1.0f);
+            fp32 next_target =
+                trigger->shot_slot_target + need_angle + trigger->shot_step_error;
+
+            trigger->trigger_last_target_angle = next_target - need_angle;
+            trigger->trigger_last_target_dir = 1;
+            trigger->trigger_motor_angle_set = next_target;
+            trigger->shot_slot_target = next_target;
+            trigger->shot_wait_confirm = 1;
+            trigger->shot_speed_dropped = 0;
+            trigger->shot_empty_time = 0;
+            trigger->shot_empty_searched = 0;
         }
         else if (trigger->trigger_mode == TRIGGER_REVERSE)
         {

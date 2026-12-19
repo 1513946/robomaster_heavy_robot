@@ -77,18 +77,24 @@
 
 /*================================ 堵转检测参数 =================================*/
 #define BLOCK_ANGLE_ERROR           1.0f    // 到位角度容差（度）
-#define BLOCK_CURRENT               0.8f    // 堵转电流阈值（A）
-#define BLOCK_SPEED_RPM             1000.0f // 堵转转速阈值（rpm，直接对比 speed_rpm，实测后调整）
+#define BLOCK_CURRENT               1.0f    // 堵转电流阈值（A）
+#define BLOCK_SPEED_RPM             3000.0f // 堵转转速阈值（rpm，直接对比 speed_rpm，实测后调整）
 #define BLOCK_TIME                  500.0f  // 持续堵转判定时间（ms）
 #define BLOCK_PROGRESS_ANGLE        1.0f    // BLOCK_TIME 内允许的角度进展（度）
-#define BLOCK_REVERSE_ANGLE         10.0f   // 堵转回退角度（度）
+#define BLOCK_REVERSE_ANGLE         40.0f   // 堵转回退角度（度）
 #define BLOCK_REVERSE_ANGLE_ERROR   5.0f    // 回退到位容差（度）
-#define BLOCK_REVERSE_TIME          200.0f  // 回退超时时间（ms）
+#define BLOCK_REVERSE_TIME          400.0f  // 回退超时时间（ms）
 #define BLOCK_REVERSE_STALL_TIME    100.0f  // 反向堵转判定时间（ms）
+
+/*================================ 空弹检测参数 =================================*/
+#define SHOT_EMPTY_WAIT_TIME        100.0f  // 到位后无掉速判定空弹时间（ms）
+#define SHOT_EMPTY_SEARCH_ANGLE     3.0f   // 判定空弹前追加的搜索角度（度）
+#define SHOT_STEP_FILTER_ALPHA      0.05f    // 进给步距误差低通滤波系数
+#define SHOT_STEP_ERROR_LIMIT       5.0f     // 进给步距修正限幅（度）
 
 /*================================ 射击参数 =================================*/
 #define SHOOT_ANGLE_ERROR           72.0f   // 射击角度误差限制（度）
-#define TRIGGER_READY_IDLE_CURRENT  700.0f  // READY档无开火命令时的正向恒流（CAN电流指令值）
+#define TRIGGER_READY_IDLE_CURRENT  000.0f  // READY档无开火命令时的正向恒流（CAN电流指令值）
 
 /*================================ 拨弹盘速度环PID参数（调试备用）=================================*/
 #define TRIGGER_SPEED_PID_KP        0.0f  // 比例系数
@@ -99,15 +105,15 @@
 
 /*================================ 拨弹盘LQR控制器参数 =================================*/
 // 速度环参数
-#define TRIGGLE_SPEED_KP        10   // 速度环比例系数
+#define TRIGGLE_SPEED_KP        25   // 速度环比例系数
 #define TRIGGLE_SPEED_KI        0       // 速度环积分系数
 #define TRIGGLE_SPEED_I_MAX     0       // 速度环积分上限
 #define TRIGGLE_SPEED_OUT_MAX   100000  // 速度环输出上限
 
 // 角度环参数
 #define TRIGGLE_ANGLE_KP        200    // 角度环比例系数
-#define TRIGGLE_ANGLE_KI        0       // 角度环积分系数
-#define TRIGGLE_ANGLE_I_MAX     5       // 角度环积分上限
+#define TRIGGLE_ANGLE_KI        2       // 角度环积分系数
+#define TRIGGLE_ANGLE_I_MAX     1000       // 角度环积分上限
 #define TRIGGLE_ANGLE_OUT_MAX   100000  // 角度环输出上限
 
 // 电流环参数
@@ -215,6 +221,10 @@ typedef struct
     uint16_t shoot_ban_hz;                         // 射击频率设定值（状态机变量2）
     uint8_t fire_power_flag;                       // 射击热量限制标志：1=允许射击
     uint16_t fire_ban_hz;                          // 射击间隔频率控制
+    uint8_t shot_wait_confirm;                     // 已上弹，等待摩擦轮掉速后回升确认发射
+    uint8_t shot_speed_dropped;                    // 已检测到摩擦轮掉速
+    uint16_t shot_empty_time;                      // 到位后无掉速计时（ms）
+    uint8_t shot_empty_searched;                   // 1=已追加搜索角度，仍未掉速
     
     fp32 dials_ecd_count;                          // 编码器增量计数
     fp32 add_angle;                                // 累计角度（度）
@@ -222,8 +232,13 @@ typedef struct
     fp32 trigger_motor_speed_set;               // 目标转速（备用）
     fp32 trigger_motor_angle_set;               // 目标角度（度）
 
-    fp32 trigger_last_target_angle;             // 上一次拨弹前的目标角度（度）
+    fp32 trigger_last_target_angle;             // 堵转恢复用的目标角度基准（度）
     int8_t trigger_last_target_dir;              // 上一次拨弹方向：+1/-1
+
+    fp32 shot_slot_target;                       // 当前格位的原始目标角度（度）
+    fp32 shot_last_angle;                        // 上一次检测到掉速时的实际角度（度）
+    fp32 shot_step_error;                        // 滤波后的进给步距误差（度）
+    uint8_t shot_angle_valid;                    // 上一次掉速角是否有效
 } trigger_motor_t;
 
 /**
