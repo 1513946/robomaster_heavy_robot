@@ -76,13 +76,19 @@
 #define FIRE_ALL                    KEY_PRESSED_OFFSET_Q  // 连发模式按键（Q键）
 
 /*================================ 堵转检测参数 =================================*/
-#define BLOCK_ANGLE_ERROR           1.0f    // 堵转角度误差阈值（度）
+#define BLOCK_ANGLE_ERROR           1.0f    // 到位角度容差（度）
 #define BLOCK_CURRENT               0.8f    // 堵转电流阈值（A）
+#define BLOCK_SPEED_RPM             1000.0f // 堵转转速阈值（rpm，直接对比 speed_rpm，实测后调整）
 #define BLOCK_TIME                  500.0f  // 持续堵转判定时间（ms）
-#define BLOCK_REVERSE_TIME          50.0f   // 堵转后反向旋转时间（ms）
+#define BLOCK_PROGRESS_ANGLE        1.0f    // BLOCK_TIME 内允许的角度进展（度）
+#define BLOCK_REVERSE_ANGLE         10.0f   // 堵转回退角度（度）
+#define BLOCK_REVERSE_ANGLE_ERROR   5.0f    // 回退到位容差（度）
+#define BLOCK_REVERSE_TIME          200.0f  // 回退超时时间（ms）
+#define BLOCK_REVERSE_STALL_TIME    100.0f  // 反向堵转判定时间（ms）
 
 /*================================ 射击参数 =================================*/
 #define SHOOT_ANGLE_ERROR           72.0f   // 射击角度误差限制（度）
+#define TRIGGER_READY_IDLE_CURRENT  700.0f  // READY档无开火命令时的正向恒流（CAN电流指令值）
 
 /*================================ 拨弹盘速度环PID参数（调试备用）=================================*/
 #define TRIGGER_SPEED_PID_KP        0.0f  // 比例系数
@@ -113,12 +119,12 @@
 /*================================ 摩擦轮电机PID参数 =================================*/
 // 右摩擦轮（电机1）参数
 #define FIRE1_SPEED_PID_KP      45.0f   // 比例系数
-#define FIRE1_SPEED_PID_KI      3.5f   // 积分系数
+#define FIRE1_SPEED_PID_KI      1.8f   // 积分系数
 #define FIRE1_SPEED_PID_KD      00.0f   // 微分系数
 
 // 左摩擦轮（电机2）参数
 #define FIRE2_SPEED_PID_KP      45.0f   // 比例系数
-#define FIRE2_SPEED_PID_KI      3.5f   // 积分系数
+#define FIRE2_SPEED_PID_KI      1.8f   // 积分系数
 #define FIRE2_SPEED_PID_KD      00.0f   // 微分系数
 
 // 下摩擦轮（电机3）参数
@@ -162,8 +168,13 @@ typedef enum
  */
 typedef struct
 {
-    uint32_t block_time;      // 堵转持续时间计数（ms）
-    uint32_t reverse_time;    // 反向旋转时间计数（ms）
+    uint32_t block_time;              // 堵转/反向堵转持续时间计数（ms）
+    uint32_t reverse_time;            // 回退时间计数（ms）
+    fp32 block_angle;                 // 判定堵转时的实际角度（度）
+    int8_t block_dir;                 // 判定堵转时的运动方向
+    fp32 block_target_angle;          // 堵转回退目标角度（度）
+    fp32 progress_angle;              // 角度进展判断用参考角度（度）
+    uint8_t block_fault;              // 1=反向堵转，切换模式后清除
 } trigger_block_t;
 
 /**
@@ -210,6 +221,9 @@ typedef struct
     
     fp32 trigger_motor_speed_set;               // 目标转速（备用）
     fp32 trigger_motor_angle_set;               // 目标角度（度）
+
+    fp32 trigger_last_target_angle;             // 上一次拨弹前的目标角度（度）
+    int8_t trigger_last_target_dir;              // 上一次拨弹方向：+1/-1
 } trigger_motor_t;
 
 /**

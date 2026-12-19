@@ -17,6 +17,7 @@ static void shoot_speed_set(hero_shoot_t *shoot_speed_set);            // 射击速
 static void shoot_power_set(hero_shoot_t *shoot_speed_set);            // 枪口热量控制
 static void shoot_bullet_control(hero_shoot_t *shooot_bullet_control); // 射击频率控制
 static void trigger_motor_turn_back(hero_shoot_t *shoot_block);        // 射击堵转控制
+static uint8_t shoot_fire_requested(const hero_shoot_t *shoot_request); // 是否有开火命令
 
 // 全局射击系统结构体
 hero_shoot_t hero_shoot;
@@ -79,6 +80,15 @@ static void Shoot_Init(hero_shoot_t *shoot_init)
     shoot_init->shoot_mode = SHOOT_STOP;
     shoot_init->trigger_motor.trigger_mode = TRIGGER_STOP;
     shoot_init->trigger_motor.single_fire_flag = 0;
+    shoot_init->trigger_motor.trigger_last_target_angle = 0.0f;
+    shoot_init->trigger_motor.trigger_last_target_dir = 1;
+    shoot_init->trigger_motor.tigger_bolck.block_angle = 0.0f;
+    shoot_init->trigger_motor.tigger_bolck.block_dir = 1;
+    shoot_init->trigger_motor.tigger_bolck.block_target_angle = 0.0f;
+    shoot_init->trigger_motor.tigger_bolck.progress_angle = 0.0f;
+    shoot_init->trigger_motor.tigger_bolck.block_fault = 0;
+    shoot_init->trigger_motor.tigger_bolck.block_time = 0;
+    shoot_init->trigger_motor.tigger_bolck.reverse_time = 0;
     shoot_init->fire_flag_change = 0;
     shoot_init->fire_flag_time = 0;
     
@@ -170,6 +180,14 @@ static void Shoot_Mode_Set(hero_shoot_t *shoot_mode)
         if (trigger_mode != trigger->trigger_mode)
         {
             trigger->trigger_motor_angle_set = trigger->add_angle;
+            trigger->trigger_last_target_angle = trigger->add_angle;
+            trigger->trigger_last_target_dir =
+                (trigger_mode == TRIGGER_REVERSE) ? -1 : 1;
+            trigger->tigger_bolck.block_angle = trigger->add_angle;
+            trigger->tigger_bolck.block_dir = trigger->trigger_last_target_dir;
+            trigger->tigger_bolck.block_target_angle = trigger->add_angle;
+            trigger->tigger_bolck.progress_angle = trigger->add_angle;
+            trigger->tigger_bolck.block_fault = 0;
             trigger->tigger_bolck.block_time = 0;
             trigger->tigger_bolck.reverse_time = 0;
             trigger->single_fire_flag = 0;
@@ -180,6 +198,8 @@ static void Shoot_Mode_Set(hero_shoot_t *shoot_mode)
     trigger->trigger_mode = shoot_mode->shoot_mode == SHOOT_START ? trigger_mode : TRIGGER_STOP;
 }
 
+
+int idle=0;
 /**
   * @brief 反馈数据更新
   * @param shoot_feedback_updata: 射击系统结构体指针
@@ -240,6 +260,8 @@ static void Shoot_Control_Set(hero_shoot_t *shoot_control_set)
         shoot_control_set->shoot_motor_left.speed_set = 0;
         // shoot_control_set->shoot_motor_3.speed_set = 0;
         
+
+        ////////////这个部分的代码为啥只计算速度pid
         // 拨弹电机速度控制
         shoot_control_set->trigger_motor.give_current = 
             pid_calc(&shoot_control_set->trigger_motor.speed_pid, 
@@ -252,21 +274,60 @@ static void Shoot_Control_Set(hero_shoot_t *shoot_control_set)
         shoot_power_set(shoot_control_set);         // 热量控制
         shoot_speed_set(shoot_control_set);         // 速度控制
         shoot_bullet_control(shoot_control_set);    // 射击频率控制
+
+        trigger_motor_t *trigger = &shoot_control_set->trigger_motor;
+
+        // READY档没有开火命令时旁路位置环，给拨弹电机恒定的正向小电流，
+        // 让拨盘持续正向缓慢移动；开火或堵转回退时恢复原LQR控制。
+        uint8_t ready_idle = (trigger->trigger_mode == TRIGGER_READY) &&
+                             (shoot_fire_requested(shoot_control_set) == 0) &&
+                             (trigger->tigger_bolck.reverse_time == 0) &&
+                             (trigger->tigger_bolck.block_fault == 0);
+                             
+        if (ready_idle)
+        {
+            // 目标角跟随当前角，恢复开火时LQR不会把拨盘拉回旧目标。
+            trigger->trigger_motor_angle_set = trigger->add_angle;
+        }
+
+        idle=ready_idle;
+
         trigger_motor_turn_back(shoot_control_set); // 堵转控制
-        
-        // LQR控制器计算拨弹电机电流
-        fp32 feed_back_triiger[3] = {
-            shoot_control_set->trigger_motor.add_angle,
-            shoot_control_set->trigger_motor.feedback_speed,
-            shoot_control_set->trigger_motor.feedback_current
-        };
-        fp32 set_trigger[3] = {
-            shoot_control_set->trigger_motor.trigger_motor_angle_set,
-            0,
-            0
-        };
-        shoot_control_set->trigger_motor.give_current = 
-            lqr_cal(&shoot_control_set->trigger_motor.lqr, feed_back_triiger, set_trigger);
+
+        if (ready_idle)
+        {
+            trigger->give_current = TRIGGER_READY_IDLE_CURRENT;
+        }
+        else
+        {
+            fp32 trigger_control_angle = trigger->trigger_motor_angle_set;
+
+            // 回退阶段使用临时回退目标，避免修改正常拨弹目标。
+            if (trigger->tigger_bolck.reverse_time > 0)
+            {
+                trigger_control_angle = trigger->tigger_bolck.block_target_angle;
+            }
+
+            // LQR控制器计算拨弹电机电流
+            fp32 feed_back_triiger[3] = {
+                trigger->add_angle,
+                trigger->feedback_speed,
+                trigger->feedback_current
+            };
+            fp32 set_trigger[3] = {
+                trigger_control_angle,
+                0,
+                0
+            };
+            trigger->give_current =
+                lqr_cal(&trigger->lqr, feed_back_triiger, set_trigger);
+
+            // 反向堵转故障时切断拨弹输出，切换模式后清除故障。
+            if (trigger->tigger_bolck.block_fault)
+            {
+                trigger->give_current = 0.0f;
+            }
+        }
     }
     
     shoot_motor_t *right_motor = &shoot_control_set->shoot_motor_right;
@@ -334,8 +395,8 @@ static void shoot_speed_set(hero_shoot_t *shoot_speed_set)
     if (shoot_speed_set->trigger_motor.trigger_mode == TRIGGER_READY ||
         shoot_speed_set->trigger_motor.trigger_mode == TRIGGER_SINGLE)
     {
-        shoot_speed_set->shoot_motor_right.speed_set = -6000;  // 右摩擦轮   负值顺时针
-        shoot_speed_set->shoot_motor_left.speed_set = 6000;   // 左摩擦轮   正值逆时针
+        shoot_speed_set->shoot_motor_right.speed_set = -8000;  // 右摩擦轮   负值顺时针
+        shoot_speed_set->shoot_motor_left.speed_set = 8000;   // 左摩擦轮   正值逆时针
         // shoot_speed_set->shoot_motor_3.speed_set = 4100;   // 下摩擦轮
     }
     else
@@ -357,10 +418,41 @@ static void shoot_power_set(hero_shoot_t *shoot_speed_set)
 
     // 打弹和退弹使用原来的拨弹间隔。
     shoot_speed_set->trigger_motor.shoot_ban_hz =
-        shoot_speed_set->trigger_motor.trigger_mode == TRIGGER_READY ? 300 : 1000;
+        shoot_speed_set->trigger_motor.trigger_mode == TRIGGER_READY ? 500 : 1000;
 }
 
   float need_angle = 40.0f;  // 9孔理论步距：360度/9
+
+/**
+  * @brief 记录拨弹前的目标角度并增加一次拨弹角度
+  * @param trigger: 拨弹电机控制结构体指针
+  * @param direction: +1=正向拨弹，-1=反向拨弹
+  */
+static void trigger_motor_add_need_angle(trigger_motor_t *trigger, fp32 direction)
+{
+    trigger->trigger_last_target_angle = trigger->trigger_motor_angle_set;
+    trigger->trigger_last_target_dir = (direction >= 0.0f) ? 1 : -1;
+    trigger->trigger_motor_angle_set += direction * need_angle;
+}
+
+/**
+  * @brief 判断当前是否有开火命令
+  * @param shoot_request: 射击系统结构体指针
+  * @return 1=有开火命令，0=无
+  */
+static uint8_t shoot_fire_requested(const hero_shoot_t *shoot_request)
+{
+    if (shoot_request->press_l == 1 ||
+        shoot_request->shoot_dt7_remote_control->rc.ch[4] >= 300 ||
+        (shoot_request->gimbal->hero_pc->pc_fire_mode == 2 &&
+         shoot_request->gimbal->gimbal_mode == GIMBAL_AUTO))
+    {
+        return 1;
+    }
+
+    return 0;
+}
+
 /**
   * @brief 射击频率控制
   * @param shooot_bullet_control: 射击系统结构体指针
@@ -375,16 +467,13 @@ static void shoot_bullet_control(hero_shoot_t *shooot_bullet_control)
         if (trigger->single_fire_flag == 0 && trigger->fire_power_flag == 1)
         {
             trigger->single_fire_flag = 1;
-            trigger->trigger_motor_angle_set += need_angle;
+            trigger_motor_add_need_angle(trigger, 1.0f);
         }
         return;
     }
 
     // 鼠标左键、拨轮或自瞄发出拨弹请求。
-    if ((shooot_bullet_control->press_l == 1 ||
-         shooot_bullet_control->shoot_dt7_remote_control->rc.ch[4] >= 300 ||
-         (shooot_bullet_control->gimbal->hero_pc->pc_fire_mode == 2 &&
-          shooot_bullet_control->gimbal->gimbal_mode == GIMBAL_AUTO)) &&
+    if (shoot_fire_requested(shooot_bullet_control) &&
         trigger->shoot_ban_time_hz == 0 && trigger->fire_power_flag == 1)
     {
         trigger->shoot_ban_time_hz = 1;
@@ -404,11 +493,11 @@ static void shoot_bullet_control(hero_shoot_t *shooot_bullet_control)
     {
         if (trigger->trigger_mode == TRIGGER_READY)
         {
-            trigger->trigger_motor_angle_set += need_angle;
+            trigger_motor_add_need_angle(trigger, 1.0f);
         }
         else if (trigger->trigger_mode == TRIGGER_REVERSE)
         {
-            trigger->trigger_motor_angle_set -= need_angle;
+            trigger_motor_add_need_angle(trigger, -1.0f);
         }
         trigger->fire_ban_hz = 0;
     }
@@ -416,7 +505,6 @@ static void shoot_bullet_control(hero_shoot_t *shooot_bullet_control)
 
 // 调试用计数器
 int num = 0;
-float block_need_angle=30;
 
 /**
   * @brief 拨弹电机堵转控制
@@ -424,52 +512,101 @@ float block_need_angle=30;
   */
 static void trigger_motor_turn_back(hero_shoot_t *shoot_block)
 {
-    // 未达到堵转时间，正常旋转
-    if(shoot_block->trigger_motor.tigger_bolck.block_time < BLOCK_TIME)
+    trigger_motor_t *trigger = &shoot_block->trigger_motor;
+    trigger_block_t *block = &trigger->tigger_bolck;
+    fp32 actual_angle = trigger->add_angle;
+    fp32 abs_speed_rpm = __fabs((fp32)trigger->trigger_motor_measure->speed_rpm);
+
+    if (block->block_fault)
     {
-        shoot_block->trigger_motor.trigger_motor_angle_set = 
-            shoot_block->trigger_motor.trigger_motor_angle_set;
+        return;
     }
-    // 堵转后反转阶段
-    else if(shoot_block->trigger_motor.tigger_bolck.reverse_time <= BLOCK_REVERSE_TIME)
+
+    // 回退阶段
+    if (block->reverse_time > 0)
     {
-        if(shoot_block->trigger_motor.tigger_bolck.reverse_time == 1)
-        {  
-            if (shoot_block->trigger_motor.trigger_mode == TRIGGER_READY ||
-                shoot_block->trigger_motor.trigger_mode == TRIGGER_SINGLE)
-            // 设置反转角度
-           { shoot_block->trigger_motor.trigger_motor_angle_set = 
-                shoot_block->trigger_motor.add_angle + block_need_angle;}
-					 else
-					 {
-						 
-						 shoot_block->trigger_motor.trigger_motor_angle_set = 
-                shoot_block->trigger_motor.add_angle -block_need_angle;
-					 }
+        fp32 block_error = __fabs(block->block_target_angle - actual_angle);
+
+        // 回退到位或回退超时，恢复并退出回退阶段
+        if (block_error < BLOCK_REVERSE_ANGLE_ERROR ||
+            block->reverse_time >= BLOCK_REVERSE_TIME)
+        {
+            trigger->trigger_motor_angle_set =
+                trigger->trigger_last_target_angle +
+                trigger->trigger_last_target_dir * need_angle;
+
+            block->block_target_angle = trigger->trigger_motor_angle_set;
+            block->progress_angle = actual_angle;
+            block->block_time = 0;
+            block->reverse_time = 0;
+            return;
+        }
+
+        // 回退过程中判断反向堵转
+        if (__fabs(actual_angle - block->progress_angle) >= BLOCK_PROGRESS_ANGLE)
+        {
+            block->progress_angle = actual_angle;
+            block->block_time = 0;
+        }
+
+        if (__fabs(trigger->feedback_current) > BLOCK_CURRENT &&
+            abs_speed_rpm < BLOCK_SPEED_RPM &&
+            __fabs(actual_angle - block->progress_angle) < BLOCK_PROGRESS_ANGLE)
+        {
+            block->block_time++;
+            if (block->block_time >= BLOCK_REVERSE_STALL_TIME)
+            {
+                block->block_fault = 1;
+                block->block_time = 0;
+                block->reverse_time = 0;
+                return;
+            }
+        }
+        else
+        {
+            block->block_time = 0;
+        }
+
+        block->reverse_time++;
+        return;
+    }
+
+    // 正常拨弹阶段：角度误差、电流、转速和位置进展共同判断堵转
+    {
+        fp32 angle_error = trigger->trigger_motor_angle_set - actual_angle;
+        fp32 abs_angle_error = __fabs(angle_error);
+        int8_t direction = (angle_error >= 0.0f) ? 1 : -1;
+
+        if (abs_angle_error > BLOCK_ANGLE_ERROR &&
+            __fabs(trigger->feedback_current) > BLOCK_CURRENT &&
+            abs_speed_rpm < BLOCK_SPEED_RPM)
+        {
+            if (__fabs(actual_angle - block->progress_angle) > BLOCK_PROGRESS_ANGLE)
+            {
+                block->progress_angle = actual_angle;
+                block->block_time = 0;
+            }
+
+            if (block->block_time < BLOCK_TIME)
+            {
+                block->block_time++;
+            }
+
+            if (block->block_time >= BLOCK_TIME)
+            {
+                block->block_angle = actual_angle;
+                block->block_dir = direction;
+                block->block_target_angle =
+                    actual_angle - (fp32)direction * BLOCK_REVERSE_ANGLE;
+                block->reverse_time = 1;
+                block->block_time = 0;
+                block->progress_angle = actual_angle;
+            }
+        }
+        else
+        {
+            block->block_time = 0;
+            block->progress_angle = actual_angle;
         }
     }
-    
-    // 堵转检测条件：电流过大且角度误差较大
-    if(__fabs(shoot_block->trigger_motor.feedback_current) > BLOCK_CURRENT && 
-       __fabs(shoot_block->trigger_motor.trigger_motor_angle_set - 
-              shoot_block->trigger_motor.add_angle) > 5 && 
-       shoot_block->trigger_motor.tigger_bolck.block_time < BLOCK_TIME)
-    {
-        // 堵转计时
-        shoot_block->trigger_motor.tigger_bolck.block_time++;
-        shoot_block->trigger_motor.tigger_bolck.reverse_time = 0;
-    }
-    // 堵转计时达到阈值，开始反转计时
-    else if(shoot_block->trigger_motor.tigger_bolck.block_time == BLOCK_TIME && 
-            shoot_block->trigger_motor.tigger_bolck.reverse_time < BLOCK_REVERSE_TIME)
-    {
-        shoot_block->trigger_motor.tigger_bolck.reverse_time++;
-    }
-    else  // 无堵转情况
-    {
-        shoot_block->trigger_motor.tigger_bolck.block_time = 0;
-    }
 }
-
-
-

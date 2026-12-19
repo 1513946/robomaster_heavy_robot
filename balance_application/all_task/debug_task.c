@@ -91,6 +91,7 @@ void Crg_test_Task(void const *argument)
             (fp32)shoot_right_motor->speed_rpm,                       /* I24 右摩擦轮实际转速（rpm） */
             (fp32)(int16_t)hero_shoot.shoot_motor_right.give_current, /* I25 右摩擦轮目标电流（CAN 原始值） */
             (fp32)shoot_right_motor->given_current,                   /* I26 右摩擦轮反馈电流（CAN 原始值） */
+            hero_shoot.trigger_motor.give_current,                       /* 拨弹盘输出电流指令（CAN 原始值） */
             0.0f,                                                                  /* JustFloat 帧尾占位，请保留 */
         };
         taskEXIT_CRITICAL();

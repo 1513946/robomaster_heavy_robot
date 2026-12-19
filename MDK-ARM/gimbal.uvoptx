@@ -230,6 +230,21 @@
           <WinNumber>1</WinNumber>
           <ItemText>yaw_auto_from_vision_acc_</ItemText>
         </Ww>
+        <Ww>
+          <count>16</count>
+          <WinNumber>1</WinNumber>
+          <ItemText>\\25_mini_gimbal\../balance_application/all_task/shoot_task.c\Shoot_Control_Set\lexical_1</ItemText>
+        </Ww>
+        <Ww>
+          <count>17</count>
+          <WinNumber>1</WinNumber>
+          <ItemText>\\25_mini_gimbal\../balance_application/all_task/shoot_task.c\Shoot_Control_Set\lexical_1</ItemText>
+        </Ww>
+        <Ww>
+          <count>18</count>
+          <WinNumber>1</WinNumber>
+          <ItemText>\\25_mini_gimbal\../balance_application/all_task/shoot_task.c\Shoot_Control_Set\lexical_1\ready_idle</ItemText>
+        </Ww>
       </WatchWindow1>
       <WatchWindow2>
         <Ww>
