@@ -137,18 +137,18 @@
 
 // ============================ YAW轴控制参数（陀螺仪模式） ============================
 // 陀螺仪角度控制（绝对角度）
-#define YAW_ANGLE_KP       15.0f               // 角度环比例系数
-#define YAW_ANGLE_KI       0.0f                // 角度环积分系数
-#define YAW_ANGLE_KD       1.0f                // 角度环微分系数
+#define YAW_ANGLE_KP       25.0f               // 角度环比例系数
+#define YAW_ANGLE_KI       0.2f                // 角度环积分系数
+#define YAW_ANGLE_KD       0.0f                // 角度环微分系数
 #define YAW_ANGLE_MAX      10.0f                // 角度环最大输出
-#define YAW_ANGLE_I_MAX    0.5f                // 角度环积分限幅
+#define YAW_ANGLE_I_MAX    3.0f                // 角度环积分限幅
 
 // 陀螺仪速度控制（角速度）
-#define YAW_SPEED_KP       1000.0f             // 速度环比例系数
-#define YAW_SPEED_KI       0.0f                // 速度环积分系数
-#define YAW_SPEED_KD       0.0f              // 速度环微分系数
-#define YAW_SPEED_MAX      2000.0f            // 速度环最大输出
-#define YAW_SPEED_I_MAX    200.0f              // 速度环积分限幅
+#define YAW_SPEED_KP       500.0f             // 速度环比例系数
+#define YAW_SPEED_KI       0.5f                // 速度环积分系数
+#define YAW_SPEED_KD       10.0f              // 速度环微分系数
+#define YAW_SPEED_MAX      20000.0f            // 速度环最大输出
+#define YAW_SPEED_I_MAX    500.0f              // 速度环积分限幅
 
 // 陀螺仪电流控制
 #define YAW_CURRENT_KP     0                   // 电流环比例系数（未使用）

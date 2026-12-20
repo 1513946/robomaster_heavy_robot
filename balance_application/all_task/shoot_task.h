@@ -60,7 +60,7 @@
 /*================================ 物理转换系数 =================================*/
 #define MOTOR_RPM_TO_SPEED          0.1047197533333      // 3508电机：RPM转角速度（rad/s）！
 #define MOTOR_ECD_TO_ANGLE          0.000021305288720633905968306772076277f  // 3508电机：编码器值转角度（rad）
-#define MOTOR_A                     0.0001f                                  // 3508电机：CAN报文电流值转实际电流（A）！
+#define MOTOR_A                     0.001220703125f                        // C620电流反馈：±16384原始值对应±20A
 #define MOTOR_T_K                   0.00018                                  // 3508电机：扭矩系数（Nm/A）
 #define MOTOR_R                     0.05                                     // 拨弹盘半径（米）
 #define MAX_OUT                     1000                                     // 3508电机最大输出电流（CAN报文值）
@@ -77,19 +77,19 @@
 
 /*================================ 堵转检测参数 =================================*/
 #define BLOCK_ANGLE_ERROR           1.0f    // 到位角度容差（度）
-#define BLOCK_CURRENT               1.0f    // 堵转电流阈值（A）
-#define BLOCK_SPEED_RPM             3000.0f // 堵转转速阈值（rpm，直接对比 speed_rpm，实测后调整）
-#define BLOCK_TIME                  500.0f  // 持续堵转判定时间（ms）
+#define BLOCK_CURRENT               1.5f    // 堵转电流阈值（A）
+#define BLOCK_SPEED_RPM             10.0f // 堵转转速阈值（rpm，直接对比 speed_rpm，实测后调整）
+#define BLOCK_TIME                  400.0f  // 持续堵转判定时间（ms）
 #define BLOCK_PROGRESS_ANGLE        1.0f    // BLOCK_TIME 内允许的角度进展（度）
-#define BLOCK_REVERSE_ANGLE         40.0f   // 堵转回退角度（度）
+#define BLOCK_REVERSE_ANGLE         20.0f   // 堵转回退角度（度）
 #define BLOCK_REVERSE_ANGLE_ERROR   5.0f    // 回退到位容差（度）
-#define BLOCK_REVERSE_TIME          400.0f  // 回退超时时间（ms）
-#define BLOCK_REVERSE_STALL_TIME    100.0f  // 反向堵转判定时间（ms）
+#define BLOCK_REVERSE_TIME          150.0f  // 回退超时时间（ms）
+#define BLOCK_REVERSE_STALL_TIME    80.0f  // 反向堵转判定时间（ms）
 
 /*================================ 空弹检测参数 =================================*/
 #define SHOT_EMPTY_WAIT_TIME        100.0f  // 到位后无掉速判定空弹时间（ms）
-#define SHOT_EMPTY_SEARCH_ANGLE     3.0f   // 判定空弹前追加的搜索角度（度）
-#define SHOT_STEP_FILTER_ALPHA      0.05f    // 进给步距误差低通滤波系数
+#define SHOT_EMPTY_SEARCH_ANGLE     5.0f   // 判定空弹前追加的搜索角度（度）
+#define SHOT_STEP_FILTER_ALPHA      0.1f    // 进给步距误差低通滤波系数
 #define SHOT_STEP_ERROR_LIMIT       5.0f     // 进给步距修正限幅（度）
 
 /*================================ 射击参数 =================================*/
@@ -112,7 +112,7 @@
 
 // 角度环参数
 #define TRIGGLE_ANGLE_KP        200    // 角度环比例系数
-#define TRIGGLE_ANGLE_KI        2       // 角度环积分系数
+#define TRIGGLE_ANGLE_KI        5       // 角度环积分系数
 #define TRIGGLE_ANGLE_I_MAX     1000       // 角度环积分上限
 #define TRIGGLE_ANGLE_OUT_MAX   100000  // 角度环输出上限
 

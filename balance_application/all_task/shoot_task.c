@@ -433,7 +433,7 @@ static void shoot_power_set(hero_shoot_t *shoot_speed_set)
 
     // 打弹和退弹使用原来的拨弹间隔。
     shoot_speed_set->trigger_motor.shoot_ban_hz =
-        shoot_speed_set->trigger_motor.trigger_mode == TRIGGER_READY ? 500 : 1000;
+        shoot_speed_set->trigger_motor.trigger_mode == TRIGGER_READY ? 400 : 1000;
 }
 
   float need_angle = 40.0f;  // 9孔理论步距：360度/9
@@ -661,6 +661,10 @@ static void trigger_motor_turn_back(hero_shoot_t *shoot_block)
         {
             trigger->trigger_motor_angle_set =
                 trigger->trigger_last_target_angle +
+                trigger->trigger_last_target_dir * need_angle;
+
+            // 在恢复目标的基础上再前进 40°。
+            trigger->trigger_motor_angle_set +=
                 trigger->trigger_last_target_dir * need_angle;
 
             block->block_target_angle = trigger->trigger_motor_angle_set;
