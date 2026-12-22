@@ -35,7 +35,7 @@
     }                                                            \
 }
 
-
+ 
 // 静态函数声明
 static void Gimbal_Init(gimbal_control_t *hero_gimbal_init);          // 云台初始化
 static void Gimbal_Set_Mode(gimbal_control_t *hero_gimbal_set_mode);  // 遥控器设置模式
