@@ -935,19 +935,24 @@ static void Gimbal_Mode_Set_Control(gimbal_control_t *hero_gimbal_mode_set_contr
 
     else if(hero_gimbal_mode_set_control->gimbal_mode == GIMBAL_GYRO)
     {
-        // 陀螺仪模式：绝对角度控制
+        // YAW轴：绝对角度控制。
         Gimbal_Absolute_Angle_Control(&add_yaw_angle, &add_pitch_angle, hero_gimbal_mode_set_control);
         
         // 更新绝对角度设定值
         hero_gimbal_mode_set_control->yaw_gimbal_motor.absolute_angle_set += add_yaw_angle;
 
-        /* PITCH：摇杆先给出目标角速度，按控制周期积分成目标角度。
-         * 角度环只负责跟踪这个设定值，最终电流由丝杆转速环算。 */
-        pitch_joint_rate = Gimbal_Pitch_Remote_JointRate(hero_gimbal_mode_set_control);
-        hero_gimbal_mode_set_control->pitch_gimbal_motor.absolute_angle_set += pitch_joint_rate * GIMBAL_DT;
-        //Gimbal_Pitch_Limit_Setpoint_Lead(hero_gimbal_mode_set_control);
-        
-        
+        // PITCH轴：将摇杆计数线性映射为电机目标转速（rpm）。
+        hero_gimbal_mode_set_control->pitch_gimbal_motor.relative_omega_set =
+            (fp32)hero_gimbal_mode_set_control->gimbal_dt7_remote_control->rc.ch[PITCH_CHANNEL] *
+            (3000.0f / 660.0f);
+
+        // 实测 Pitch 超出自瞄的角度范围时，将电机目标转速置零。
+        const fp32 pitch_angle = hero_gimbal_mode_set_control->pitch_gimbal_motor.absolute_angle;
+        if (Gimbal_Pitch_Clamp(pitch_angle) != pitch_angle)
+        {
+            hero_gimbal_mode_set_control->pitch_gimbal_motor.relative_omega_set = 0.0f;
+        }
+
         // YAW轴角度限幅 [-π, π]
         if(hero_gimbal_mode_set_control->yaw_gimbal_motor.absolute_angle_set > PI)
             hero_gimbal_mode_set_control->yaw_gimbal_motor.absolute_angle_set -= 2 * PI;
@@ -1074,32 +1079,11 @@ static void Gimbal_Control_Cacl(gimbal_control_t *hero_gimbal_control_cacl, uint
                         hero_gimbal_control_cacl->yaw_gimbal_motor.absolute_gyro,
                         hero_gimbal_control_cacl->yaw_gimbal_motor.absolute_gyro_set);
             
-            /* PITCH：角度环 -> 丝杆转速环（3508 + C620 + 丝杆）。
-             * 摇杆已经在 Gimbal_Mode_Set_Control 里积分成目标角度，
-             * 这里把角度误差算成角速度目标，再叠加摇杆角速度前馈。 */
-            {
-                fp32 joint_rate_target;
-
-                joint_rate_target = pid_calc(&hero_gimbal_control_cacl->pitch_gimbal_motor.pid_gimbal_angle,
-                                             hero_gimbal_control_cacl->pitch_gimbal_motor.absolute_angle,
-                                             hero_gimbal_control_cacl->pitch_gimbal_motor.absolute_angle_set);
-
-               
-
-                if (joint_rate_target > (fp32)PITCH_JOINT_RATE_LIMIT_RAD)
-                {
-                    joint_rate_target = (fp32)PITCH_JOINT_RATE_LIMIT_RAD;
-                }
-                else if (joint_rate_target < -(fp32)PITCH_JOINT_RATE_LIMIT_RAD)
-                {
-                    joint_rate_target = -(fp32)PITCH_JOINT_RATE_LIMIT_RAD;
-                }
-
-                hero_gimbal_control_cacl->pitch_gimbal_motor.give_current =
-                    Gimbal_Pitch_Speed_Loop(hero_gimbal_control_cacl,
-                                            joint_rate_target,
-                                            &hero_gimbal_control_cacl->pitch_gimbal_motor.pid_gimbal_screw_speed);
-            }
+            // PITCH轴：用目标转速和电机转速反馈计算电流。
+            hero_gimbal_control_cacl->pitch_gimbal_motor.give_current =
+                pid_calc(&hero_gimbal_control_cacl->pitch_gimbal_motor.pid_gimbal_screw_speed,
+                         (fp32)hero_gimbal_control_cacl->pitch_gimbal_motor.gimbal_motor_measure->speed_rpm,
+                         hero_gimbal_control_cacl->pitch_gimbal_motor.relative_omega_set);
         }
         // 自动瞄准模式：使用独立的 yaw / pitch PID
         else if(hero_gimbal_control_cacl->gimbal_mode == GIMBAL_AUTO)
