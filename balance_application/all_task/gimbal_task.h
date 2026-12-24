@@ -83,14 +83,14 @@
 
 // 遥控器灵敏度
 #define YAW_RC_SEN           -0.000004f        // YAW轴遥控器灵敏度（负号表示方向）
-#define PITCH_RC_SEN          0.000004f        // PITCH轴遥控器灵敏度
+#define PITCH_RC_SEN          0.000003f        // PITCH轴遥控器灵敏度
 
 // 遥控器通道定义
 #define YAW_CHANNEL           0                // YAW控制通道
 #define PITCH_CHANNEL         1                // PITCH控制通道
 
 // 遥控器死区
-#define RC_DEADBAND           25               // 遥控器通道死区值
+#define RC_DEADBAND           10               // 遥控器通道死区值
 
 // 拨杆定义
 #define LEFT                  1                // 左拨杆

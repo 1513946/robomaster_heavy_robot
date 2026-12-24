@@ -1358,6 +1358,12 @@ static void Gimbal_Auto_Control(fp32 *yaw, fp32 *pitch, gimbal_control_t *gimbal
 
 /* ==================== YAW 轴角度限制（实现） ==================== */
 
+/**
+ * @brief 底盘跟随云台时，限制云台 Yaw 目标相对车头的偏角
+ * @param g 云台控制结构体指针，包含 Yaw 模式、反馈和目标角
+ * @return 0U 表示未触发跟随限幅。1U 表示目标触及限位，或因编码器反馈无效而对齐当前角度。
+ * @note 角度统一使用弧度。返回 1U 时，自瞄控制会跳过本周期的 Yaw 视觉前馈。
+ */
 static uint8_t Gimbal_Yaw_Limit_Follow_Setpoint(gimbal_control_t *g)
 {
     fp32 joint_angle_from_front;
@@ -1365,11 +1371,14 @@ static uint8_t Gimbal_Yaw_Limit_Follow_Setpoint(gimbal_control_t *g)
     fp32 target_from_front;
     uint32_t encoder_tick;
 
+    /* 仅在 Yaw 绝对角控制模式下响应底盘跟随请求。
+     * 跟随请求取自最近一次写入 CAN 发送邮箱的底盘模式命令。 */
     if (g->yaw_gimbal_motor.gimbal_motor_mode != MOTOR_GYRO || !CAN_Chassis_Follow_Requested())
     {
         return 0U;
     }
 
+    /* 时间戳为 0 或反馈超时时，无法用编码器推算车头方向，先将目标对齐当前角度。 */
     encoder_tick = yaw_ecd_update_tick;
     if (encoder_tick == 0U || HAL_GetTick() - encoder_tick >= YAW_ENCODER_FEEDBACK_TIMEOUT_MS)
     {
@@ -1377,13 +1386,16 @@ static uint8_t Gimbal_Yaw_Limit_Follow_Setpoint(gimbal_control_t *g)
         return 1U;
     }
 
-    /* Convert the chassis front into the same reference frame as the absolute yaw target. */
+    /* 以车头对正时的编码器计数为零点，计算云台相对车头的当前偏角。 */
     joint_angle_from_front = Motor_Ecd_To_Angle_yaw(g->yaw_gimbal_motor.gimbal_motor_measure->ecd,
                                                    YAW_CHASSIS_FORWARD_ECD);
+    /* 统一正方向后，从云台绝对角中减去该偏角，得到车头的绝对方向。 */
     chassis_yaw = Gimbal_WrapPi(g->yaw_gimbal_motor.absolute_angle -
                                joint_angle_from_front * YAW_IMU_TO_JOINT_SIGN);
+    /* 把绝对目标转为相对车头的角差，归一化到 [-PI, PI] 以处理跨圈。 */
     target_from_front = Gimbal_WrapPi(g->yaw_gimbal_motor.absolute_angle_set - chassis_yaw);
 
+    /* 到达或超出任一边界时，把对应边界换回绝对角，写入云台目标。 */
     if (target_from_front >= YAW_CHASSIS_FOLLOW_LIMIT_RAD)
     {
         g->yaw_gimbal_motor.absolute_angle_set = Gimbal_WrapPi(chassis_yaw + YAW_CHASSIS_FOLLOW_LIMIT_RAD);
