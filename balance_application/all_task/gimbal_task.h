@@ -90,7 +90,7 @@
 #define PITCH_CHANNEL         1                // PITCH控制通道
 
 // 遥控器死区
-#define RC_DEADBAND           10               // 遥控器通道死区值
+#define RC_DEADBAND           80               // 遥控器通道死区值
 
 // 拨杆定义
 #define LEFT                  1                // 左拨杆
@@ -188,7 +188,7 @@
  *   PITCH_SCREW_SPEED_PID_* / MAX_OUT / MAX_IOUT
  *       -> Gimbal_Pitch_Speed_Loop()：pid_calc(pid, ...)，传入 &pid_gimbal_screw_speed
  *   PITCH_SCREW_SPEED_LPF_ALPHA 用于转速反馈滤波。 */
-#define PITCH_RC_DEADBAND              20      /* 俯仰杆死区，相对满杆 660 计数 */
+#define PITCH_RC_DEADBAND              40      /* 俯仰杆死区，相对满杆 660 计数 */
 #define PITCH_JOINT_RATE_PER_STICK     (1.0f / 660.0f) /* rad/s per count：满杆 0.5 rad/s */
 #define PITCH_RC_STICK_DIR             (-1.0f) /* 推杆向上（通道值增大）是低头，取负；方向反了就改成 +1.0f */
 #define PITCH_SETPOINT_LEAD_LIMIT_RAD  0.05f   /* 摇杆积分的设定值最多领先实际角度这么多，防止跑飞 */

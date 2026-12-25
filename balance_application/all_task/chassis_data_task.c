@@ -71,8 +71,8 @@ static void mini_chassis_mode_set(gimbal_c_send_data_t *gimbal_send_data,gimbal_
 {
 	int16_t x_rc=0;
 	int16_t y_rc=0;
-	Remote_Deadband_Limit(mini_gimbal->gimbal_dt7_remote_control->rc.ch[X_rc_channel],x_rc,10);
-	Remote_Deadband_Limit(mini_gimbal->gimbal_dt7_remote_control->rc.ch[Y_rc_channel],y_rc,10);
+	Remote_Deadband_Limit(mini_gimbal->gimbal_dt7_remote_control->rc.ch[X_rc_channel],x_rc,RC_DEADBAND);
+	Remote_Deadband_Limit(mini_gimbal->gimbal_dt7_remote_control->rc.ch[Y_rc_channel],y_rc,RC_DEADBAND);
 	
 /* ===== ONE-KEY TURN-AROUND DISABLED: follow_mode forced to 0 =====
 	gimbal_send_data->follow_mode=mini_gimbal->gimbal_angle_change.gimbal_change;
@@ -140,17 +140,21 @@ static void mini_chassis_mode_set(gimbal_c_send_data_t *gimbal_send_data,gimbal_
 	    gimbal_send_data->y_rc_data=y_rc;
 		if(switch_is_mid(mini_gimbal->gimbal_dt7_remote_control->rc.s[RIGHT]))
 		{
+			// Scale the left stick after deadband in the right switch mid position.
+			gimbal_send_data->x_rc_data /= 12;
+			gimbal_send_data->y_rc_data /= 12;
+
 			if(switch_is_up(mini_gimbal->gimbal_dt7_remote_control->rc.s[LEFT]))
 			{
 				// gimbal_send_data->chassis_mode=2;
 			}
 			else if (switch_is_mid(mini_gimbal->gimbal_dt7_remote_control->rc.s[LEFT]))
 			{
-				gimbal_send_data->chassis_mode=0;
+				gimbal_send_data->chassis_mode=3;
 			}
 			else if(switch_is_down(mini_gimbal->gimbal_dt7_remote_control->rc.s[LEFT]))
 			{
-				gimbal_send_data->chassis_mode=3;
+				// gimbal_send_data->chassis_mode=3;
 			}
 			
 			if(mini_gimbal->gimbal_dt7_remote_control->rc.ch[4]>300)
