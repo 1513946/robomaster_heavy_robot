@@ -1445,5 +1445,13 @@ static void Gimbal_Yaw_Limit_Setpoint(gimbal_control_t *g)
         ((delta < 0.0f) && (allow_decrease == 0U)))
     {
         g->yaw_gimbal_motor.absolute_angle_set = g->yaw_gimbal_motor.absolute_angle;
+
+        /* 普通陀螺仪角度环、速度环带积分：只把设定值压到实际角度，残留积分仍会驱动电机向外转。
+         * 触发限位时清零两环状态；自瞄使用 Ki=0 的独立 AC PID，不需要也不在这里清。 */
+        if (g->gimbal_mode == GIMBAL_GYRO)
+        {
+            pid_clear(&g->yaw_gimbal_motor.pid_gimbal_angle);
+            pid_clear(&g->yaw_gimbal_motor.pid_gimbal_speed);
+        }
     }
 }

@@ -18,6 +18,8 @@ void Crg_test_Task(void const *argument)
     TickType_t wake_tick = xTaskGetTickCount();
     const trigger_motor_t *trigger = &hero_shoot.trigger_motor;
     const motor_measure_t *trigger_measure = get_motor_gimbal_trigger_measure_point();
+    const motor_measure_t *left_friction_measure = get_motor_gimbal_fire_left_measure_point();
+    const motor_measure_t *right_friction_measure = get_motor_gimbal_fire_right_measure_point();
 
     (void)argument;
 
@@ -37,6 +39,13 @@ void Crg_test_Task(void const *argument)
             trigger->trigger_motor_speed_set * ROTOR_TO_DIAL_SPEED_RATIO, /* 拨弹盘停机角速度给定，rad/s */
             fabsf((fp32)trigger_measure->given_current) * MOTOR_A, /* 拨弹电机实际转矩电流幅值，A */
             trigger->give_current * MOTOR_A, /* 拨弹电机给定转矩电流，A */
+
+            hero_shoot.shoot_motor_left.speed_set,          /* 左摩擦轮目标转速，rpm */
+            (fp32)left_friction_measure->speed_rpm,         /* 左摩擦轮实际转速，rpm */
+            left_friction_measure->given_current * MOTOR_A, /* 左摩擦轮反馈转矩电流，A */
+            hero_shoot.shoot_motor_right.speed_set,         /* 右摩擦轮目标转速，rpm */
+            (fp32)right_friction_measure->speed_rpm,        /* 右摩擦轮实际转速，rpm */
+            right_friction_measure->given_current * MOTOR_A, /* 右摩擦轮反馈转矩电流，A */
             0.0f,                                        /* JustFloat 帧尾占位，请保留 */
         };
         taskEXIT_CRITICAL();

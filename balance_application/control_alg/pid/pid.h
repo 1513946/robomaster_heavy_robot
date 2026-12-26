@@ -33,7 +33,7 @@ typedef struct
 }pid_type_def;
 
 extern void pid_init(pid_type_def *user_pid,uint8_t mode ,const fp32 PID[3],fp32 max_out,fp32 max_iout); 
-extern void pid_init_shoot(pid_type_def *user_pid,uint8_t mode ,const fp32 PID[3],fp32 max_out,fp32 max_pout);
+extern void pid_init_shoot(pid_type_def *user_pid,uint8_t mode ,const fp32 PID[3],fp32 max_out,fp32 max_pout,fp32 max_iout);
 
 extern void pid_clear(pid_type_def *user_pid);
 

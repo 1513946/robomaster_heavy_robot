@@ -118,9 +118,9 @@ static void Shoot_Init(hero_shoot_t *shoot_init)
     //static const fp32 fire3_speed_pid[3] = {FIRE3_SPEED_PID_KP, FIRE3_SPEED_PID_KI, FIRE3_SPEED_PID_KD};
     
     pid_init_shoot(&shoot_init->shoot_motor_right.pid_shoot_speed, PID_DELTA, fire1_speed_pid, 
-             FIRE_FIRE_PID_MAX_OUT, FIRE_FIRE_PID_MAX_POUT);
+             FIRE_FIRE_PID_MAX_OUT, FIRE_FIRE_PID_MAX_POUT,FIRE_FIRE_PID_MAX_iOUT);
     pid_init_shoot(&shoot_init->shoot_motor_left.pid_shoot_speed, PID_DELTA, fire2_speed_pid, 
-             FIRE_FIRE_PID_MAX_OUT, FIRE_FIRE_PID_MAX_POUT);
+             FIRE_FIRE_PID_MAX_OUT, FIRE_FIRE_PID_MAX_POUT,FIRE_FIRE_PID_MAX_iOUT);
     // pid_init(&shoot_init->shoot_motor_3.pid_shoot_speed, PID_DELTA, fire3_speed_pid, 
     //          FIRE_FIRE_PID_MAX_OUT, FIRE_FIRE_PID_MAX_IOUT);
 		
