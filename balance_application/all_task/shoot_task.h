@@ -125,12 +125,12 @@
 /*================================ 摩擦轮电机PID参数 =================================*/
 // 右摩擦轮（电机1）参数
 #define FIRE1_SPEED_PID_KP      45.0f   // 比例系数
-#define FIRE1_SPEED_PID_KI      6.0f   // 积分系数
+#define FIRE1_SPEED_PID_KI      3.0f   // 积分系数
 #define FIRE1_SPEED_PID_KD      0.0f   // 微分系数
 
 // 左摩擦轮（电机2）参数
 #define FIRE2_SPEED_PID_KP      45.0f   // 比例系数
-#define FIRE2_SPEED_PID_KI      6.0f   // 积分系数
+#define FIRE2_SPEED_PID_KI      3.0f   // 积分系数
 #define FIRE2_SPEED_PID_KD      0.0f   // 微分系数
 
 // 下摩擦轮（电机3）参数

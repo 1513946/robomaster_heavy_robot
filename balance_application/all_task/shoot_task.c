@@ -1,7 +1,9 @@
 #include "shoot_task.h"
 #include "stdlib.h"
 #include "user_lib.h"
+#include <math.h>
 
+#define FRICTION_START_STEP_RPM 8.0f
 
 // 射击系统LQR控制器参数
 fp32 shoot_lqr[5]= {0.0f,1500.0f,0.0f,1000.0f,0.0f};
@@ -348,8 +350,23 @@ static void Shoot_Control_Set(hero_shoot_t *shoot_control_set)
     shoot_motor_t *right_motor = &shoot_control_set->shoot_motor_right;
     shoot_motor_t *left_motor = &shoot_control_set->shoot_motor_left;
 
+    static fp32 friction_start_rpm = 0.0f;
+    static uint8_t friction_start_complete = 0U;
+    fp32 right_speed_ref = right_motor->speed_set;
+    fp32 left_speed_ref = left_motor->speed_set;
+
+    // 首次启轮按控制周期递增，途中停止时斜坡进度清零。
+    if (friction_start_complete == 0U)
+    {
+        const fp32 target_rpm = fmaxf(fabsf(right_speed_ref), fabsf(left_speed_ref));
+        friction_start_rpm = fminf(friction_start_rpm + FRICTION_START_STEP_RPM, target_rpm);
+        abs_limit(&right_speed_ref, friction_start_rpm);
+        abs_limit(&left_speed_ref, friction_start_rpm);
+        friction_start_complete = target_rpm > 0.0f && friction_start_rpm >= target_rpm;
+    }
+
     // 目标转速为 0 时直接清零电流，同时清除增量 PID 的历史输出。
-    if (right_motor->speed_set == 0.0f)
+    if (right_speed_ref == 0.0f)
     {
         right_motor->give_current = 0.0f;
         pid_clear(&right_motor->pid_shoot_speed);
@@ -358,10 +375,10 @@ static void Shoot_Control_Set(hero_shoot_t *shoot_control_set)
     {
         right_motor->give_current = pid_calc(&right_motor->pid_shoot_speed,
                                              right_motor->feedback_speed,
-                                             right_motor->speed_set) + feedforward_current;
+                                             right_speed_ref) + feedforward_current;
     }
 
-    if (left_motor->speed_set == 0.0f)
+    if (left_speed_ref == 0.0f)
     {
         left_motor->give_current = 0.0f;
         pid_clear(&left_motor->pid_shoot_speed);
@@ -370,7 +387,7 @@ static void Shoot_Control_Set(hero_shoot_t *shoot_control_set)
     {
         left_motor->give_current = pid_calc(&left_motor->pid_shoot_speed,
                                             left_motor->feedback_speed,
-                                            left_motor->speed_set) - feedforward_current;
+                                            left_speed_ref) - feedforward_current;
     }
     // shoot_control_set->shoot_motor_3.give_current = 
     //     pid_calc(&shoot_control_set->shoot_motor_3.pid_shoot_speed,

@@ -40,10 +40,10 @@ void Crg_test_Task(void const *argument)
             fabsf((fp32)trigger_measure->given_current) * MOTOR_A, /* 拨弹电机实际转矩电流幅值，A */
             trigger->give_current * MOTOR_A, /* 拨弹电机给定转矩电流，A */
 
-            hero_shoot.shoot_motor_left.speed_set,          /* 左摩擦轮目标转速，rpm */
+            hero_shoot.shoot_motor_left.pid_shoot_speed.set, /* 左摩擦轮速度环给定，rpm */
             (fp32)left_friction_measure->speed_rpm,         /* 左摩擦轮实际转速，rpm */
             left_friction_measure->given_current * MOTOR_A, /* 左摩擦轮反馈转矩电流，A */
-            hero_shoot.shoot_motor_right.speed_set,         /* 右摩擦轮目标转速，rpm */
+            hero_shoot.shoot_motor_right.pid_shoot_speed.set, /* 右摩擦轮速度环给定，rpm */
             (fp32)right_friction_measure->speed_rpm,        /* 右摩擦轮实际转速，rpm */
             right_friction_measure->given_current * MOTOR_A, /* 右摩擦轮反馈转矩电流，A */
             0.0f,                                        /* JustFloat 帧尾占位，请保留 */
