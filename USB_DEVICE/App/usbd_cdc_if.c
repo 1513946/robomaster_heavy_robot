@@ -98,9 +98,10 @@ uint8_t UserRxBufferFS[APP_RX_DATA_SIZE];
 uint8_t UserTxBufferFS[APP_TX_DATA_SIZE];
 
 /* USER CODE BEGIN PRIVATE_VARIABLES */
-/* 视觉下行帧：[0xA5][len=27][payload 27B][crc8][0x5A]，CDC 回调不保证一次刚好一帧 */
+/* 视觉下行帧：[0xA5][len=27/4][控制载荷/seq][crc8][0x5A]，按字节接收 */
 static uint8_t  pc_cmd_rx_buf[VISION_CMD_PAYLOAD_LEN];
 static uint32_t pc_cmd_rx_len = 0;
+static uint8_t  pc_cmd_rx_expected_len = 0;
 static uint8_t  pc_cmd_rx_crc = 0;
 static uint8_t  pc_cmd_rx_stage = 0;  /* 0=等SOF 1=等LEN 2=收payload 3=等CRC 4=等EOF */
 
@@ -283,7 +284,7 @@ static int8_t CDC_Receive_FS(uint8_t* Buf, uint32_t *Len)
 	dbg_rx_calls++;
 	dbg_rx_bytes += usb_len;
 
-	/* 视觉每 5ms 写一帧 31B；按字节收帧，不依赖一次回调刚好收到一帧 */
+	/* 控制帧和 PING 可分包或粘包；不依赖一次回调刚好收到一帧 */
 	for (i = 0; i < usb_len; ++i)
 	{
 		uint8_t b = Buf[i];
@@ -295,9 +296,10 @@ static int8_t CDC_Receive_FS(uint8_t* Buf, uint32_t *Len)
 				pc_cmd_rx_stage = 1;
 			}
 			break;
-		case 1: /* 等长度，必须是 27 */
-			if (b == VISION_CMD_PAYLOAD_LEN)
+		case 1: /* 等长度：27B 控制帧或 4B PING */
+			if (b == VISION_CMD_PAYLOAD_LEN || b == VISION_PING_PAYLOAD_LEN)
 			{
+				pc_cmd_rx_expected_len = b;
 				pc_cmd_rx_len = 0;
 				pc_cmd_rx_crc = b;
 				pc_cmd_rx_stage = 2;
@@ -315,7 +317,7 @@ static int8_t CDC_Receive_FS(uint8_t* Buf, uint32_t *Len)
 		case 2: /* 收 payload */
 			pc_cmd_rx_buf[pc_cmd_rx_len++] = b;
 			pc_cmd_rx_crc += b;
-			if (pc_cmd_rx_len >= VISION_CMD_PAYLOAD_LEN)
+			if (pc_cmd_rx_len >= pc_cmd_rx_expected_len)
 			{
 				pc_cmd_rx_stage = 3;
 			}
@@ -334,8 +336,20 @@ static int8_t CDC_Receive_FS(uint8_t* Buf, uint32_t *Len)
 		case 4: /* 等帧尾 */
 			if (b == VISION_USB_EOF)
 			{
-				PC_Apply_Cmd_Frame(pc_cmd_rx_buf);
-				dbg_pc_frames++;
+				if (pc_cmd_rx_expected_len == VISION_CMD_PAYLOAD_LEN)
+				{
+					PC_Apply_Cmd_Frame(pc_cmd_rx_buf);
+					dbg_pc_frames++;
+				}
+				else if (pc_cmd_rx_expected_len == VISION_PING_PAYLOAD_LEN)
+				{
+					/* 只发布待回复序号，不改控制状态，也不在接收回调里发送。 */
+					vision_ping_pending_seq = (uint32_t)pc_cmd_rx_buf[0]
+						| ((uint32_t)pc_cmd_rx_buf[1] << 8)
+						| ((uint32_t)pc_cmd_rx_buf[2] << 16)
+						| ((uint32_t)pc_cmd_rx_buf[3] << 24);
+					vision_ping_pending_flag = 1u;
+				}
 				pc_cmd_rx_stage = 0;
 			}
 			else
@@ -462,6 +476,9 @@ static void PC_Apply_Cmd_Frame(const uint8_t *buf)
 	/* 映射到旧 fire_mode 语义：0 不接管；1 接管云台不开火；2 接管并允许开火 */
 	hero_pc.pc_fire_mode = (mode == 0u) ? 0u : ((shoot != 0u) ? 2u : 1u);
 	hero_pc.pc_enable_flag = 20;
+	/* 仅记录已接受的控制帧；非法帧和 PING 不更新时间或计数。 */
+	vision_cmd_rx_cycles = DWT->CYCCNT;
+	vision_cmd_rx_count++;
 }
 
 /* USER CODE END PRIVATE_FUNCTIONS_IMPLEMENTATION */

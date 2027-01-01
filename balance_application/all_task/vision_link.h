@@ -5,7 +5,8 @@
  * 与视觉侧 timedserial/UsbCdc/usb_cdc_protocol.hpp 对齐：
  *   上行：[0xA5][cmd_id u16 LE][len u8][payload][crc8][0x5A]
  *         crc8 = cmd_id(2) + len + payload 所有字节累加
- *   下行：[0xA5][len=27][payload 27B][crc8][0x5A] = 31B
+ *   下行控制：[0xA5][len=27][payload 27B][crc8][0x5A] = 31B
+ *   下行 PING：[0xA5][len=4][seq u32 LE][crc8][0x5A] = 8B
  *         crc8 = len + payload 所有字节累加
  *
  * ---- pitch 方向标定（第一次上电必做）----
@@ -33,8 +34,12 @@
 #define VISION_USB_EOF           0x5Au
 #define VISION_CMD_IMU_DATA      0x1021u
 #define VISION_CMD_ROBOT_DATA    0x1022u
+#define VISION_CMD_PING_ACK      0x1023u
+#define VISION_CMD_LATENCY_DIAG  0x1024u
 #define VISION_IMU_PAYLOAD_LEN   17u
 #define VISION_CMD_PAYLOAD_LEN   27u
+#define VISION_PING_PAYLOAD_LEN  4u
+#define VISION_LATENCY_DIAG_PAYLOAD_LEN 8u
 #define VISION_CMD_FRAME_LEN     31u   /* SOF + len + payload(27) + crc8 + EOF */
 
 #endif /* VISION_LINK_H */

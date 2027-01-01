@@ -1331,6 +1331,19 @@ static void Gimbal_Absolute_Angle_Control(fp32 *yaw, fp32 *pitch, gimbal_control
  */
 static void Gimbal_Auto_Control(fp32 *yaw, fp32 *pitch, gimbal_control_t *gimbal_control_set)
 {
+    static uint32_t last_applied_count = 0;
+    uint32_t primask;
+    uint32_t rx_count;
+    uint32_t rx_cycles;
+    uint32_t now_cycles;
+    uint32_t delta_cycles;
+    uint32_t delay_us;
+
+    /* 将真正取用的 yaw/pitch 与接收编号、时间戳放在同一个快照中。 */
+    primask = __get_PRIMASK();
+    __disable_irq();
+    rx_count = vision_cmd_rx_count;
+    rx_cycles = vision_cmd_rx_cycles;
 #if AIM_TEST_LOCK_YAW
     /* DEBUG: lock yaw at the current angle, pitch-only test */
     *yaw = *(get_INS_angle_point() + INS_YAW_ADDRESS_OFFSET);
@@ -1338,6 +1351,23 @@ static void Gimbal_Auto_Control(fp32 *yaw, fp32 *pitch, gimbal_control_t *gimbal
     *yaw = gimbal_control_set->hero_pc->pc_yaw;
 #endif
     *pitch = gimbal_control_set->hero_pc->pc_pitch;
+    now_cycles = DWT->CYCCNT;
+    __set_PRIMASK(primask);
+
+    if (rx_count != last_applied_count)
+    {
+        last_applied_count = rx_count;
+        delta_cycles = (uint32_t)(now_cycles - rx_cycles);
+        delay_us = (uint32_t)((uint64_t)delta_cycles * 1000000ull / SystemCoreClock);
+
+        /* 64 位换算在临界区外；发布三个字段时防止 USB 任务读到半份采样。 */
+        primask = __get_PRIMASK();
+        __disable_irq();
+        vision_cmd_apply_delay_us = delay_us;
+        vision_cmd_apply_count = rx_count;
+        vision_cmd_apply_pending = 1u;
+        __set_PRIMASK(primask);
+    }
 }
 
 /* ==================== YAW 轴角度限制（实现） ==================== */

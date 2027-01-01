@@ -48,4 +48,15 @@ typedef struct
 
 extern const autom_pc *get_crg_pc_point(void);
 
+/* USB 接收回调写入，Usb_Task 回复；单独的有效标志保证 seq=0 也能应答。 */
+extern volatile uint32_t vision_ping_pending_seq;
+extern volatile uint8_t vision_ping_pending_flag;
+
+/* 接收与 AUTO 取用的周期时间戳/计数；诊断帧限频上报最新采样。 */
+extern volatile uint32_t vision_cmd_rx_cycles;
+extern volatile uint32_t vision_cmd_rx_count;
+extern volatile uint32_t vision_cmd_apply_delay_us;
+extern volatile uint32_t vision_cmd_apply_count;
+extern volatile uint8_t vision_cmd_apply_pending;
+
 #endif
